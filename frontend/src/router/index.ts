@@ -9,6 +9,7 @@ import DeckStatsView from '../views/DeckStatsView.vue';
 import CardBrowserView from '../views/CardBrowserView.vue';
 import ProfileView from '../views/ProfileView.vue';
 import LoginView from '../views/LoginView.vue';
+import KnowledgeNetworkView from '../views/KnowledgeNetworkView.vue';
 
 const router = createRouter({
   history: createWebHistory(),
@@ -68,6 +69,12 @@ const router = createRouter({
       path: '/decks/:id/stats',
       name: 'deck-stats',
       component: DeckStatsView,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/decks/:id/network',
+      name: 'deck-network',
+      component: KnowledgeNetworkView,
       meta: { requiresAuth: true },
     },
     {

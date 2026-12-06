@@ -59,12 +59,22 @@
       <!-- Right: Action buttons -->
       <div class="flex items-center gap-2 shrink-0 self-end sm:self-center">
         <!-- Study button -->
-        <router-link
-          :to="`/study?deck_id=${deck.id}`"
+        <button
+          @click="openStudyModal"
           class="px-3 py-1.5 rounded-xl bg-primary text-on-primary text-xs font-bold shadow-[0_2px_0_0_#1a0f91] active:translate-y-[1px] active:shadow-none hover:bg-primary-container transition-all flex items-center gap-1"
+          title="Chọn cách học: SRS truyền thống hoặc theo Mạng tri thức"
         >
           <span class="material-symbols-outlined text-sm leading-none">play_arrow</span>
           <span>Study</span>
+        </button>
+
+        <!-- Knowledge network button -->
+        <router-link
+          :to="`/decks/${deck.id}/network`"
+          class="p-1.5 rounded-xl text-outline hover:text-primary hover:bg-surface-container transition-colors"
+          title="Mạng tri thức (trực quan hóa quan hệ giữa các thẻ)"
+        >
+          <span class="material-symbols-outlined text-lg">hub</span>
         </router-link>
 
         <!-- Quiz button -->
@@ -124,6 +134,15 @@
       </div>
     </div>
 
+    <!-- Study Mode Selection Modal -->
+    <StudyModeModal
+      v-if="showStudyModal"
+      :show="showStudyModal"
+      :deck-id="deck.id"
+      :deck-name="deck.name"
+      @close="showStudyModal = false"
+    />
+
     <!-- Recursive Subdecks List -->
     <div
       v-if="hasChildren && isExpanded"
@@ -144,6 +163,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import type { DeckTree } from '../../types';
+import StudyModeModal from '../knowledge/StudyModeModal.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -163,4 +183,11 @@ defineEmits<{
 // Default expand root nodes and first 2 levels
 const isExpanded = ref(props.depth < 2);
 const hasChildren = computed(() => props.deck.children && props.deck.children.length > 0);
+
+// Study mode selection modal
+const showStudyModal = ref(false);
+
+function openStudyModal() {
+  showStudyModal.value = true;
+}
 </script>

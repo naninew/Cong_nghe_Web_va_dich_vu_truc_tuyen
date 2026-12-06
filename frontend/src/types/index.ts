@@ -168,3 +168,108 @@ export interface DevUser {
   xp: number;
   streak_days: number;
 }
+
+// --- Knowledge Network (Mạng tri thức) ---
+export type KnMasteryLevel = 'new' | 'learning' | 'weak' | 'strong' | 'mastered';
+
+export interface KnNode {
+  id: number;
+  deck_id: number;
+  note_id: number;
+  label: string;
+  term: string;
+  mastery_level: KnMasteryLevel;
+  degree: number;
+  cluster_id: number;
+  reps: number;
+  lapses: number;
+  ivl: number;
+  queue: number;
+}
+
+export interface KnEdge {
+  source: number;
+  target: number;
+  similarity: number;
+  cluster_id: number;
+}
+
+export interface KnCluster {
+  id: number;
+  size: number;
+  avg_similarity: number;
+}
+
+export interface KnClusterDetail {
+  id: number;
+  size: number;
+  avg_similarity: number;
+  representative: string;
+  members: Array<{ id: number; label: string; mastery_level: KnMasteryLevel }>;
+}
+
+export interface KnGraphStats {
+  total_nodes: number;
+  total_edges: number;
+  total_clusters: number;
+  threshold: number;
+  top_k: number;
+}
+
+export interface KnGraph {
+  deck_id: number;
+  nodes: KnNode[];
+  edges: KnEdge[];
+  clusters: KnCluster[];
+  stats: KnGraphStats;
+}
+
+export interface KnAnalysis {
+  deck_id: number;
+  clusters: KnClusterDetail[];
+  isolated: Array<{
+    id: number;
+    label: string;
+    mastery_level: KnMasteryLevel;
+    cluster_id: number;
+  }>;
+  weak_hub: Array<{
+    id: number;
+    label: string;
+    degree: number;
+    mastery_level: KnMasteryLevel;
+    lapses: number;
+    cluster_id: number;
+  }>;
+  summary: {
+    total_nodes: number;
+    total_edges: number;
+    isolated_count: number;
+    weak_hub_count: number;
+    cluster_count: number;
+    largest_cluster: number;
+  };
+}
+
+export interface KnEligibility {
+  deck_id: number;
+  total_cards: number;
+  embedded_cards: number;
+  has_images: boolean;
+  has_text: boolean;
+  is_ready: boolean;
+  threshold: number;
+  top_k: number;
+}
+
+export interface KnJobStatus {
+  job_id: string;
+  status: 'pending' | 'processing' | 'completed' | 'failed';
+  progress_percent: number;
+  stage: string;
+  total_cards: number;
+  processed_cards: number;
+  embedded_cards: number;
+  edges_created: number;
+  error_message: string | null;
+}

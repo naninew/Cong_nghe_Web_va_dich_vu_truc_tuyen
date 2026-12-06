@@ -24,14 +24,52 @@ def _ensure_schema_columns(sync_conn):
             sync_conn.execute(text("ALTER TABLE users ADD COLUMN daily_goal INTEGER NOT NULL DEFAULT 50"))
 
 
+def _ensure_vector_extension(sync_conn):
+    """
+    Enable the pgvector extension. Must run BEFORE metadata.create_all() because
+    the card_embeddings.embedding column is a Vector type.
+    No-op on non-PostgreSQL databases (the SQLite test database falls back to a
+    numpy brute-force implementation).
+    """
+    if sync_conn.dialect.name != "postgresql":
+        return
+    sync_conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+
+
+def _ensure_vector_schema(sync_conn):
+    """Idempotently create the HNSW / composite indexes used by the Knowledge Network."""
+    if sync_conn.dialect.name != "postgresql":
+        return
+    sync_conn.execute(
+        text(
+            "CREATE INDEX IF NOT EXISTS idx_card_embeddings_hnsw "
+            "ON card_embeddings USING hnsw (embedding vector_cosine_ops)"
+        )
+    )
+    sync_conn.execute(
+        text(
+            "CREATE INDEX IF NOT EXISTS idx_card_embeddings_deck "
+            "ON card_embeddings (user_id, deck_id)"
+        )
+    )
+    sync_conn.execute(
+        text(
+            "CREATE INDEX IF NOT EXISTS idx_knowledge_edges_deck "
+            "ON knowledge_edges (user_id, deck_id)"
+        )
+    )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Ensure media directory exists
     os.makedirs(settings.MEDIA_DIR, exist_ok=True)
     # Create database tables if they don't exist and apply lightweight column migrations
     async with engine.begin() as conn:
+        await conn.run_sync(_ensure_vector_extension)
         await conn.run_sync(Base.metadata.create_all)
         await conn.run_sync(_ensure_schema_columns)
+        await conn.run_sync(_ensure_vector_schema)
     yield
 
 

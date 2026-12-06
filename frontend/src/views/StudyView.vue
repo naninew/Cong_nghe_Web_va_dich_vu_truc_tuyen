@@ -9,6 +9,22 @@
         <span class="font-bold text-on-surface truncate max-w-[220px] sm:max-w-md">
           {{ studyStore.currentCard?.deck_name || 'Phiên Học Spaced Repetition' }}
         </span>
+        <!-- Study mode badge -->
+        <span
+          v-if="studyStore.currentMode === 'knowledge'"
+          class="px-2.5 py-1 rounded-lg bg-primary-fixed text-on-primary-fixed text-[11px] font-bold flex items-center gap-1"
+          title="Thẻ mới được chọn theo mối liên quan ngữ nghĩa trong mạng tri thức"
+        >
+          <span class="material-symbols-outlined text-sm leading-none">hub</span>
+          <span class="hidden sm:inline">Mạng Tri Thức</span>
+        </span>
+        <span
+          v-else
+          class="px-2.5 py-1 rounded-lg bg-surface-container text-on-surface-variant text-[11px] font-bold"
+          title="Học theo lịch ngắt quãng chuẩn Anki / FSRS"
+        >
+          SRS
+        </span>
         <!-- Link to Deck Stats -->
         <router-link
           v-if="studyStore.currentCard?.deck_id"
@@ -518,7 +534,8 @@ const activeSwipeDirection = computed(() => {
 onMounted(async () => {
   const deckId = route.query.deck_id ? Number(route.query.deck_id) : undefined;
   const filterMode = route.query.filter_mode ? String(route.query.filter_mode) : 'all';
-  await studyStore.fetchNextCard(deckId, filterMode);
+  const mode = route.query.mode ? String(route.query.mode) : 'srs';
+  await studyStore.fetchNextCard(deckId, filterMode, mode);
   startTime = Date.now();
 
   window.addEventListener('keydown', handleKeydown);

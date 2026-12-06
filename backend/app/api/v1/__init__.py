@@ -10,6 +10,7 @@ from .games import router as games_router
 from .stats import router as stats_router
 from .cards import router as cards_router
 from .import_export import router as import_export_router
+from .knowledge_network import router as knowledge_network_router
 
 api_router = APIRouter()
 
@@ -20,3 +21,4 @@ api_router.include_router(study_router)
 api_router.include_router(games_router)
 api_router.include_router(stats_router)
 api_router.include_router(import_export_router)
+api_router.include_router(knowledge_network_router)

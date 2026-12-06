@@ -7,6 +7,7 @@ from .deck import Deck, DeckConfig
 from .notetype import Notetype, NotetypeField, NotetypeTemplate
 from .card import Note, Card, Revlog
 from .game import GameSession, GameSessionAnswer
+from .knowledge import CardEmbedding, KnowledgeEdge
 
 __all__ = [
     "User",
@@ -20,4 +21,6 @@ __all__ = [
     "Revlog",
     "GameSession",
     "GameSessionAnswer",
+    "CardEmbedding",
+    "KnowledgeEdge",
 ]

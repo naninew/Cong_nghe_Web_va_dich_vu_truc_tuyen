@@ -40,6 +40,18 @@ class Settings(BaseSettings):
     # Media Storage
     MEDIA_DIR: str = "./media"
 
+    # --- Knowledge Network: Embedding ---
+    EMBEDDING_MODEL_NAME: str = "BAAI/bge-m3"
+    EMBEDDING_MODEL_PATH: str = "./models/bge-m3"
+    EMBEDDING_DIM: int = 1024
+    EMBEDDING_DEVICE: str = "cpu"
+    EMBEDDING_BATCH_SIZE: int = 16
+    EMBEDDING_MAX_LENGTH: int = 512
+
+    # --- Knowledge Network: Graph parameters ---
+    KN_TOP_K: int = 10
+    KN_SIMILARITY_THRESHOLD: float = 0.7
+
     class Config:
         env_file = ".env"
         case_sensitive = True

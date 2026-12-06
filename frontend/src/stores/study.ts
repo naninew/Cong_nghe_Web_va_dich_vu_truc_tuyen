@@ -10,8 +10,9 @@ export const useStudyStore = defineStore('study', () => {
   const isLoading = ref(false);
   const currentDeckId = ref<number | null>(null);
   const currentFilterMode = ref<string>('all');
+  const currentMode = ref<'srs' | 'knowledge'>('srs');
 
-  async function fetchNextCard(deckId?: number, filterMode?: string) {
+  async function fetchNextCard(deckId?: number, filterMode?: string, mode?: string) {
     isLoading.value = true;
     isAnswerRevealed.value = false;
     if (deckId !== undefined) {
@@ -20,11 +21,17 @@ export const useStudyStore = defineStore('study', () => {
     if (filterMode !== undefined) {
       currentFilterMode.value = filterMode;
     }
+    if (mode !== undefined) {
+      currentMode.value = mode === 'knowledge' ? 'knowledge' : 'srs';
+    }
     try {
       const params: Record<string, any> = {};
       if (currentDeckId.value) params.deck_id = currentDeckId.value;
       if (currentFilterMode.value && currentFilterMode.value !== 'all') {
         params.filter_mode = currentFilterMode.value;
+      }
+      if (currentMode.value === 'knowledge') {
+        params.mode = 'knowledge';
       }
       const res = await api.get('/study/queue', { params });
       currentCard.value = res.data.card;
@@ -65,6 +72,7 @@ export const useStudyStore = defineStore('study', () => {
     isAnswerRevealed,
     isLoading,
     currentDeckId,
+    currentMode,
     fetchNextCard,
     revealAnswer,
     answerCard,
