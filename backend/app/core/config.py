@@ -44,8 +44,10 @@ class Settings(BaseSettings):
     EMBEDDING_MODEL_NAME: str = "BAAI/bge-m3"
     EMBEDDING_MODEL_PATH: str = "./models/bge-m3"
     EMBEDDING_DIM: int = 1024
-    EMBEDDING_DEVICE: str = "cpu"
-    EMBEDDING_BATCH_SIZE: int = 16
+    # "cuda" uses the NVIDIA GPU; "cpu" is the fallback. Set it to "auto" to
+    # pick the GPU when one is available.
+    EMBEDDING_DEVICE: str = "auto"
+    EMBEDDING_BATCH_SIZE: int = 32
     EMBEDDING_MAX_LENGTH: int = 512
 
     # --- Knowledge Network: Graph parameters ---

@@ -76,6 +76,7 @@ class EmbeddingService:
         self._model = None
         self._model_lock = threading.Lock()
         self._loaded = False
+        self._device = "cpu"
         self._model_name = settings.EMBEDDING_MODEL_NAME
 
     @classmethod
@@ -90,6 +91,11 @@ class EmbeddingService:
     @property
     def model_name(self) -> str:
         return self._model_name
+
+    @property
+    def device(self) -> str:
+        """The device the model actually runs on ("cuda" or "cpu")."""
+        return self._device
 
     def _load_model(self):
         """Load the model once; raises EmbeddingUnavailableError on failure."""
@@ -109,24 +115,31 @@ class EmbeddingService:
             model_path = settings.EMBEDDING_MODEL_PATH
             use_path = bool(model_path) and os.path.isdir(model_path)
 
+            # "auto" picks the GPU when one is usable and falls back to the
+            # CPU otherwise, so the same setup works on both machines.
+            devices = self._resolve_devices()
+
             last_error: Optional[Exception] = None
-            try:
-                if use_path:
-                    self._model = BGEM3FlagModel(
-                        model_path,
-                        use_fp16=False,
-                        devices=settings.EMBEDDING_DEVICE,
-                    )
-                else:
-                    # No local snapshot: fall back to the HuggingFace hub.
-                    self._model = BGEM3FlagModel(
-                        self._model_name,
-                        use_fp16=False,
-                        devices=settings.EMBEDDING_DEVICE,
-                    )
-            except Exception as exc:  # pragma: no cover - environment dependent
-                last_error = exc
-                self._model = None
+            for device in devices:
+                try:
+                    if use_path:
+                        self._model = BGEM3FlagModel(
+                            model_path,
+                            use_fp16=False,
+                            devices=device,
+                        )
+                    else:
+                        # No local snapshot: fall back to the HuggingFace hub.
+                        self._model = BGEM3FlagModel(
+                            self._model_name,
+                            use_fp16=False,
+                            devices=device,
+                        )
+                    last_error = None
+                    break
+                except Exception as exc:  # pragma: no cover - environment dependent
+                    last_error = exc
+                    self._model = None
 
             if self._model is None:
                 raise EmbeddingUnavailableError(
@@ -137,7 +150,30 @@ class EmbeddingService:
                 )
 
             self._loaded = True
+            self._device = devices[0]
             return self._model
+
+    @staticmethod
+    def _resolve_devices() -> List[str]:
+        """
+        The devices to try, in order.
+
+        With ``EMBEDDING_DEVICE=auto`` the GPU comes first - and the CPU
+        stays in the list as a fallback, because a CUDA build of torch can
+        still fail at runtime (out of memory, missing driver).
+        """
+        configured = (settings.EMBEDDING_DEVICE or "auto").lower()
+        if configured not in ("auto", ""):
+            return [configured]
+
+        try:
+            import torch
+
+            if torch.cuda.is_available():
+                return ["cuda", "cpu"]
+        except Exception:  # pragma: no cover - torch not installed
+            pass
+        return ["cpu"]
 
     def is_available(self) -> bool:
         """True when the model can be loaded without raising."""
@@ -151,12 +187,25 @@ class EmbeddingService:
 
     def _encode_sync(self, texts: Sequence[str]) -> np.ndarray:
         model = self._load_model()
-        vectors = model.encode(
+        # BGE-M3 returns a dict with the dense vectors under "dense_vecs".
+        # The sparse and colbert parts are not needed here.
+        result = model.encode(
             list(texts),
             batch_size=settings.EMBEDDING_BATCH_SIZE,
             max_length=settings.EMBEDDING_MAX_LENGTH,
-            normalize=True,
+            return_dense=True,
+            return_sparse=False,
+            return_colbert_vecs=False,
         )
+        if isinstance(result, dict):
+            vectors = result.get("dense_vecs")
+        else:
+            vectors = result
+        if vectors is None:
+            raise EmbeddingUnavailableError(
+                "Mô hình embedding không trả về vector nào."
+            )
+
         arr = np.asarray(vectors, dtype=np.float32)
         if arr.ndim == 1:
             arr = arr.reshape(1, -1)
