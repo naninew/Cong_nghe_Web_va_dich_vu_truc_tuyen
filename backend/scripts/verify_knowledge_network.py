@@ -216,7 +216,7 @@ async def main() -> int:
 
         # --- Vector store round-trip ---------------------------------------
         store = VectorStore(db)
-        card_ids, matrix = await store.all_embeddings(user.id, deck.id)
+        card_ids, matrix = await store.all_embeddings(user.id, [deck.id])
         check("Vector store returns the deck matrix", len(card_ids) == matrix.shape[0],
               f"{matrix.shape}")
 

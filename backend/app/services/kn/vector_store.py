@@ -52,7 +52,12 @@ class VectorStore:
         Insert or update embeddings for the given cards.
 
         ``items`` is a sequence of dicts with the keys:
-            card_id, note_id, content_hash, vector
+            card_id, note_id, content_hash, vector, deck_id
+
+        ``deck_id`` is the deck the card physically belongs to, NOT the deck
+        whose network is being built: the semantic vector of a card does not
+        depend on the scope it was compared in, so it is stored once and
+        reused by every scope that contains the card.
 
         Cards whose ``content_hash`` is unchanged are skipped, so rebuilding a
         deck only re-embeds what actually changed.
@@ -75,6 +80,9 @@ class VectorStore:
             card_id = int(item["card_id"])
             content_hash = item["content_hash"]
             vector = [float(v) for v in item["vector"]]
+            # Fall back to the build scope when the caller did not provide the
+            # card's own deck.
+            owner_deck_id = int(item.get("deck_id") or deck_id)
 
             row = by_card_id.get(card_id)
             if row is not None:
@@ -83,14 +91,14 @@ class VectorStore:
                 row.content_hash = content_hash
                 row.model = model_name
                 row.embedding = vector
-                row.deck_id = deck_id
+                row.deck_id = owner_deck_id
                 row.note_id = int(item["note_id"])
                 written += 1
             else:
                 self.db.add(
                     CardEmbedding(
                         user_id=user_id,
-                        deck_id=deck_id,
+                        deck_id=owner_deck_id,
                         card_id=card_id,
                         note_id=int(item["note_id"]),
                         content_hash=content_hash,
@@ -130,29 +138,56 @@ class VectorStore:
         rows = (await self.db.execute(stmt)).scalars().all()
         return {row.card_id: list(row.embedding or []) for row in rows}
 
-    async def all_embeddings(self, user_id: str, deck_id: int) -> Tuple[List[int], np.ndarray]:
+    async def all_embeddings(
+        self,
+        user_id: str,
+        deck_ids: Sequence[int],
+    ) -> Tuple[List[int], np.ndarray]:
         """
-        Return every embedding of a deck as (card_ids, matrix).
+        Return the embeddings of a network scope as (card_ids, matrix).
 
         The matrix is L2-normalised so that a dot product equals the cosine
         similarity.
+
+        ``deck_ids`` is the scope of the network: the deck that was built plus
+        its subdecks. Because every vector is attached to the deck its card
+        really belongs to, filtering on those decks yields exactly the cards
+        of the scope - and it keeps the pgvector index usable.
         """
+        scope = [int(d) for d in deck_ids]
+        if not scope:
+            return [], np.zeros((0, settings.EMBEDDING_DIM), dtype=np.float32)
+
         stmt = select(CardEmbedding).where(
             CardEmbedding.user_id == user_id,
-            CardEmbedding.deck_id == deck_id,
+            CardEmbedding.deck_id.in_(scope),
         )
         rows = (await self.db.execute(stmt)).scalars().all()
         if not rows:
             return [], np.zeros((0, settings.EMBEDDING_DIM), dtype=np.float32)
 
-        card_ids = [row.card_id for row in rows]
+        ids = [row.card_id for row in rows]
         matrix = np.asarray([list(row.embedding or []) for row in rows], dtype=np.float32)
-        return card_ids, _normalize(matrix)
+        return ids, _normalize(matrix)
 
-    async def count_for_deck(self, user_id: str, deck_id: int) -> int:
-        stmt = select(CardEmbedding).where(
+    async def count_for_deck(
+        self,
+        user_id: str,
+        deck_ids: Sequence[int],
+    ) -> int:
+        """
+        Number of cards embedded in a network scope.
+
+        ``deck_ids`` is the scope of the network: the deck that was built plus
+        its subdecks.
+        """
+        scope = [int(d) for d in deck_ids]
+        if not scope:
+            return 0
+
+        stmt = select(CardEmbedding.card_id).where(
             CardEmbedding.user_id == user_id,
-            CardEmbedding.deck_id == deck_id,
+            CardEmbedding.deck_id.in_(scope),
         )
         rows = (await self.db.execute(stmt)).scalars().all()
         return len(rows)
@@ -162,29 +197,34 @@ class VectorStore:
     async def knn(
         self,
         user_id: str,
-        deck_id: int,
+        deck_ids: Sequence[int],
         card_id: int,
         k: Optional[int] = None,
         threshold: Optional[float] = None,
     ) -> List[Tuple[int, float]]:
         """
-        Find the K nearest neighbours of a card inside the same deck.
+        Find the K nearest neighbours of a card inside the given scope.
 
         Only neighbours whose cosine similarity is >= ``threshold`` are kept.
         Returns a list of (card_id, similarity) ordered by descending
         similarity.
+
+        ``deck_ids`` is the scope of the network: the deck that was built plus
+        its subdecks. The neighbours are therefore searched among all of them,
+        which is what gives a parent deck the relations that cross its
+        subdecks.
         """
         k = k or settings.KN_TOP_K
         threshold = settings.KN_SIMILARITY_THRESHOLD if threshold is None else threshold
 
         if self._is_postgres:
-            return await self._knn_pgvector(user_id, deck_id, card_id, k, threshold)
-        return await self._knn_numpy(user_id, deck_id, card_id, k, threshold)
+            return await self._knn_pgvector(user_id, deck_ids, card_id, k, threshold)
+        return await self._knn_numpy(user_id, deck_ids, card_id, k, threshold)
 
     async def _knn_pgvector(
         self,
         user_id: str,
-        deck_id: int,
+        deck_ids: Sequence[int],
         card_id: int,
         k: int,
         threshold: float,
@@ -192,18 +232,22 @@ class VectorStore:
         # pgvector's "<=>" is cosine distance, so similarity = 1 - distance.
         # A raw statement is used because the vector column is wrapped in a
         # TypeDecorator, which hides pgvector's Python-level operators.
+        scope = [int(d) for d in deck_ids]
+        if not scope:
+            return []
+
         stmt = text(
             """
             SELECT card_id, 1 - (embedding <=> CAST(:vec AS vector)) AS sim
             FROM card_embeddings
             WHERE user_id = :uid
-              AND deck_id = :did
+              AND deck_id = ANY(:scope)
               AND card_id <> :cid
             ORDER BY embedding <=> CAST(:vec AS vector)
             LIMIT :k
             """
         )
-        target = await self._get_vector(user_id, deck_id, card_id)
+        target = await self._get_vector(user_id, card_id)
         if target is None:
             return []
         rows = (
@@ -211,7 +255,7 @@ class VectorStore:
                 stmt,
                 {
                     "uid": user_id,
-                    "did": deck_id,
+                    "scope": scope,
                     "cid": card_id,
                     "k": k,
                     "vec": vector_to_pg_string(target),
@@ -225,12 +269,11 @@ class VectorStore:
         ]
 
     async def _get_vector(
-        self, user_id: str, deck_id: int, card_id: int
+        self, user_id: str, card_id: int
     ) -> Optional[List[float]]:
         """Fetch a single stored vector."""
         stmt = select(CardEmbedding.embedding).where(
             CardEmbedding.user_id == user_id,
-            CardEmbedding.deck_id == deck_id,
             CardEmbedding.card_id == card_id,
         )
         row = (await self.db.execute(stmt)).first()
@@ -241,17 +284,17 @@ class VectorStore:
     async def _knn_numpy(
         self,
         user_id: str,
-        deck_id: int,
+        deck_ids: Sequence[int],
         card_id: int,
         k: int,
         threshold: float,
     ) -> List[Tuple[int, float]]:
-        card_ids, matrix = await self.all_embeddings(user_id, deck_id)
-        if not card_ids:
+        scope_ids, matrix = await self.all_embeddings(user_id, deck_ids)
+        if not scope_ids:
             return []
 
         try:
-            target_index = card_ids.index(card_id)
+            target_index = scope_ids.index(card_id)
         except ValueError:
             return []
 
@@ -266,7 +309,7 @@ class VectorStore:
             sim = float(sims[idx])
             if sim < threshold:
                 break
-            results.append((card_ids[int(idx)], sim))
+            results.append((scope_ids[int(idx)], sim))
             if len(results) >= k:
                 break
         return results

@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.session import AsyncSessionLocal, Base, engine
 from app.models.card import Card, Note
 from app.models.deck import Deck
-from app.models.knowledge import KnowledgeEdge
+from app.models.knowledge import KnowledgeEdge, KnowledgeNetwork
 from app.models.notetype import Notetype, NotetypeField, NotetypeTemplate
 from app.models.user import User
 from app.services.kn.embedding import EmbeddingService, clean_text, content_hash
@@ -146,6 +146,21 @@ def _unit_vector(values: list) -> list:
     return vec.tolist()
 
 
+async def _mark_built(db, user, deck, card_count: int = 0, edge_count: int = 0) -> KnowledgeNetwork:
+    """Mark a deck as having a knowledge network of its own."""
+    network = KnowledgeNetwork(
+        user_id=user.id,
+        deck_id=deck.id,
+        model="test-model",
+        card_count=card_count,
+        edge_count=edge_count,
+    )
+    db.add(network)
+    await db.commit()
+    await db.refresh(network)
+    return network
+
+
 # --- Text cleaning ----------------------------------------------------------
 
 
@@ -253,7 +268,7 @@ async def test_knn_respects_similarity_threshold(session):
         "test-model",
     )
 
-    neighbours = await store.knn(user.id, deck.id, target.id, k=10, threshold=0.7)
+    neighbours = await store.knn(user.id, [deck.id], target.id, k=10, threshold=0.7)
     neighbour_ids = [cid for cid, _sim in neighbours]
 
     assert close.id in neighbour_ids
@@ -262,7 +277,7 @@ async def test_knn_respects_similarity_threshold(session):
     assert target.id not in neighbour_ids
 
     # With a lower threshold the far card joins the result set.
-    neighbours_low = await store.knn(user.id, deck.id, target.id, k=10, threshold=0.5)
+    neighbours_low = await store.knn(user.id, [deck.id], target.id, k=10, threshold=0.5)
     low_ids = [cid for cid, _sim in neighbours_low]
     assert far.id in low_ids
 
@@ -295,7 +310,7 @@ async def test_knn_respects_top_k(session):
         )
     await store.upsert_cards(user.id, deck.id, items, "test-model")
 
-    result = await store.knn(user.id, deck.id, target.id, k=2, threshold=0.7)
+    result = await store.knn(user.id, [deck.id], target.id, k=2, threshold=0.7)
     assert len(result) == 2
 
 
@@ -410,6 +425,52 @@ async def test_next_new_card_returns_none_when_no_new_cards(session):
     assert picked is None
 
 
+@pytest.mark.asyncio
+async def test_next_new_card_uses_only_the_network_of_its_own_deck(session):
+    """
+    The study order follows the network of the deck being studied.
+
+    The edges of a child deck must not steer the order of its parent, and
+    vice versa: each deck owns its own network.
+    """
+    user = await _make_user(session)
+    parent = await _make_deck(session, user)
+    notetype = await _make_notetype(session, user)
+    child = await _make_deck(session, user, name=f"{parent.name}::child")
+
+    studied = await _make_card(session, user, child, notetype, "studied", queue=2, reps=3, ivl=10)
+    linked = await _make_card(session, user, child, notetype, "linked")
+    unrelated = await _make_card(session, user, child, notetype, "unrelated")
+
+    # The fallback order is (due, id): the linked card is pushed to the very
+    # end so that picking it would prove the parent's own network was used.
+    linked.due = 9999
+    await session.flush()
+
+    # The relation belongs to the CHILD network only.
+    session.add(
+        KnowledgeEdge(
+            user_id=user.id,
+            deck_id=child.id,
+            source_card_id=studied.id,
+            target_card_id=linked.id,
+            similarity=0.99,
+        )
+    )
+    await session.commit()
+
+    # Studying the child follows its own relation.
+    picked_child = await KnowledgeStudyOrder.next_new_card(session, user.id, child.id)
+    assert picked_child is not None
+    assert picked_child.id == linked.id
+
+    # Studying the parent must not use the child's network: the ordinary
+    # order applies, so the unrelated card comes first.
+    picked_parent = await KnowledgeStudyOrder.next_new_card(session, user.id, parent.id)
+    assert picked_parent is not None
+    assert picked_parent.id == unrelated.id
+
+
 # --- Eligibility (picture detection) ----------------------------------------
 
 
@@ -482,6 +543,17 @@ async def test_graph_and_analysis_payloads(session):
     c = await _make_card(session, user, deck, notetype, "gamma")
     lonely = await _make_card(session, user, deck, notetype, "lonely")
 
+    # The graph only contains cards that have been embedded.
+    await VectorStore(session).upsert_cards(
+        user.id,
+        deck.id,
+        [
+            {"card_id": card.id, "note_id": card.note_id, "content_hash": f"h{card.id}", "vector": _unit_vector([1.0, 0.0, 0.0])}
+            for card in (a, b, c, lonely)
+        ],
+        "test-model",
+    )
+
     session.add_all(
         [
             KnowledgeEdge(
@@ -501,6 +573,7 @@ async def test_graph_and_analysis_payloads(session):
         ]
     )
     await session.commit()
+    await _mark_built(session, user, deck, card_count=4, edge_count=2)
 
     graph = await KnowledgeNetworkService.get_graph(session, user.id, deck.id)
     assert graph["stats"]["total_nodes"] == 4
@@ -522,3 +595,173 @@ async def test_graph_and_analysis_payloads(session):
     # b has the most links but is not consolidated yet -> weak hub
     weak_ids = [n["id"] for n in analysis["weak_hub"]]
     assert b.id in weak_ids
+
+
+@pytest.mark.asyncio
+async def test_graph_is_empty_for_deck_without_network(session):
+    """A deck that was never built must not return a forest of isolated nodes."""
+    user = await _make_user(session)
+    deck = await _make_deck(session, user)
+    notetype = await _make_notetype(session, user)
+    await _make_card(session, user, deck, notetype, "one")
+    await _make_card(session, user, deck, notetype, "two")
+
+    graph = await KnowledgeNetworkService.get_graph(session, user.id, deck.id)
+    assert graph["nodes"] == []
+    assert graph["edges"] == []
+    assert graph["stats"]["total_nodes"] == 0
+    assert graph["stats"]["total_edges"] == 0
+
+    analysis = await KnowledgeNetworkService.get_analysis(session, user.id, deck.id)
+    assert analysis["clusters"] == []
+    assert analysis["isolated"] == []
+    assert analysis["weak_hub"] == []
+    assert analysis["summary"]["total_nodes"] == 0
+
+
+@pytest.mark.asyncio
+async def test_graph_only_contains_embedded_cards(session):
+    """Cards that were never embedded are left out of the graph."""
+    user = await _make_user(session)
+    deck = await _make_deck(session, user)
+    notetype = await _make_notetype(session, user)
+
+    embedded = await _make_card(session, user, deck, notetype, "embedded")
+    orphan = await _make_card(session, user, deck, notetype, "orphan")
+
+    await VectorStore(session).upsert_cards(
+        user.id,
+        deck.id,
+        [
+            {
+                "card_id": embedded.id,
+                "note_id": embedded.note_id,
+                "content_hash": "h1",
+                "vector": _unit_vector([1.0, 0.0, 0.0]),
+            }
+        ],
+        "test-model",
+    )
+    await _mark_built(session, user, deck, card_count=1)
+
+    graph = await KnowledgeNetworkService.get_graph(session, user.id, deck.id)
+    node_ids = {n["id"] for n in graph["nodes"]}
+    assert embedded.id in node_ids
+    assert orphan.id not in node_ids
+    assert graph["stats"]["total_nodes"] == 1
+
+
+# --- Network ownership: parent and child decks are independent ---------------
+
+
+@pytest.mark.asyncio
+async def test_building_a_parent_does_not_steal_child_embeddings(session):
+    """
+    A vector belongs to the card, not to the network.
+
+    Building a parent deck must not move the embeddings of its subdecks,
+    otherwise the child network becomes unreadable.
+    """
+    user = await _make_user(session)
+    parent = await _make_deck(session, user)
+    notetype = await _make_notetype(session, user)
+    child = await _make_deck(session, user, name=f"{parent.name}::child")
+
+    card = await _make_card(session, user, child, notetype, "child card")
+
+    store = VectorStore(session)
+    # The child is built first: the vector is stored under the child's deck.
+    await store.upsert_cards(
+        user.id,
+        child.id,
+        [
+            {
+                "card_id": card.id,
+                "note_id": card.note_id,
+                "content_hash": "h1",
+                "vector": _unit_vector([1.0, 0.0, 0.0]),
+                "deck_id": child.id,
+            }
+        ],
+        "test-model",
+    )
+    assert await store.count_for_deck(user.id, [child.id]) == 1
+
+    # Now the parent is built: the card belongs to the child, so the vector
+    # must stay attached to the child.
+    await store.upsert_cards(
+        user.id,
+        parent.id,
+        [
+            {
+                "card_id": card.id,
+                "note_id": card.note_id,
+                "content_hash": "h1",
+                "vector": _unit_vector([1.0, 0.0, 0.0]),
+                "deck_id": child.id,
+            }
+        ],
+        "test-model",
+    )
+
+    # The child still owns its vector...
+    assert await store.count_for_deck(user.id, [child.id]) == 1
+    # ... and the parent can still find it through its own scope.
+    assert await store.count_for_deck(user.id, [parent.id, child.id]) == 1
+
+    # The KNN of the parent scope still finds the card.
+    ids, _matrix = await store.all_embeddings(user.id, [parent.id, child.id])
+    assert card.id in ids
+
+
+@pytest.mark.asyncio
+async def test_each_deck_owns_its_own_edges(session):
+    """The edges of a parent and of a child are two independent networks."""
+    user = await _make_user(session)
+    parent = await _make_deck(session, user)
+    notetype = await _make_notetype(session, user)
+    child = await _make_deck(session, user, name=f"{parent.name}::child")
+
+    a = await _make_card(session, user, child, notetype, "alpha")
+    b = await _make_card(session, user, child, notetype, "beta")
+
+    await VectorStore(session).upsert_cards(
+        user.id,
+        child.id,
+        [
+            {"card_id": a.id, "note_id": a.note_id, "content_hash": "a", "vector": _unit_vector([1.0, 0.0, 0.0]), "deck_id": child.id},
+            {"card_id": b.id, "note_id": b.note_id, "content_hash": "b", "vector": _unit_vector([1.0, 0.0, 0.0]), "deck_id": child.id},
+        ],
+        "test-model",
+    )
+
+    # Only the child has been built.
+    session.add(
+        KnowledgeEdge(
+            user_id=user.id,
+            deck_id=child.id,
+            source_card_id=a.id,
+            target_card_id=b.id,
+            similarity=0.88,
+        )
+    )
+    await session.commit()
+    await _mark_built(session, user, child, card_count=2, edge_count=1)
+
+    child_graph = await KnowledgeNetworkService.get_graph(session, user.id, child.id)
+    assert child_graph["stats"]["total_edges"] == 1
+    assert child_graph["stats"]["total_nodes"] == 2
+
+    # The parent has not been built: it must show the empty state even
+    # though its subdeck does have a network.
+    parent_graph = await KnowledgeNetworkService.get_graph(session, user.id, parent.id)
+    assert parent_graph["stats"]["total_edges"] == 0
+    assert parent_graph["stats"]["total_nodes"] == 0
+
+    parent_eligibility = await KnowledgeNetworkService.get_eligibility(session, user.id, parent.id)
+    assert parent_eligibility["is_ready"] is False
+    assert parent_eligibility["has_network"] is False
+
+    child_eligibility = await KnowledgeNetworkService.get_eligibility(session, user.id, child.id)
+    assert child_eligibility["is_ready"] is True
+    assert child_eligibility["has_network"] is True

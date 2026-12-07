@@ -255,6 +255,8 @@ export interface KnEligibility {
   deck_id: number;
   total_cards: number;
   embedded_cards: number;
+  /** True when this exact deck already has a knowledge network of its own. */
+  has_network: boolean;
   has_images: boolean;
   has_text: boolean;
   is_ready: boolean;

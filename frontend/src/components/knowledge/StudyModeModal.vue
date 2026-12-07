@@ -134,7 +134,7 @@ watch(
     const data = await knowledgeStore.fetchEligibility(props.deckId);
     if (data) {
       hasImages.value = data.has_images;
-      networkReady.value = data.embedded_cards > 0;
+      networkReady.value = data.is_ready;
     }
   },
   { immediate: true }

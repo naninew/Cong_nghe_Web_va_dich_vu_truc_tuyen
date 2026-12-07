@@ -15,9 +15,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ...db.session import get_db
 from ...models.user import User
 from ...core.deps import get_current_user
+from ...core.config import settings
+from ...models.card import Card
 from ...models.deck import Deck
+from ...services.deck_service import DeckService
 from ...services.kn.embedding import EmbeddingService, EmbeddingUnavailableError
 from ...services.kn.graph_service import KnowledgeNetworkService
+from sqlalchemy import func
 from sqlalchemy.future import select
 
 router = APIRouter(prefix="/knowledge-network", tags=["knowledge-network"])
@@ -51,6 +55,25 @@ async def build_knowledge_network(
             detail=(
                 "Mô hình embedding BGE-M3 chưa sẵn sàng. Hãy tải mô hình về "
                 "thư mục model cache hoặc kiểm tra kết nối mạng của máy chủ."
+            ),
+        )
+
+    # Guard against decks that are far too large to be embedded in one go.
+    deck_ids = await DeckService.get_deck_and_child_ids(db, user.id, deck_id)
+    total_cards = (
+        await db.execute(
+            select(func.count(Card.id)).where(
+                Card.user_id == user.id, Card.deck_id.in_(deck_ids)
+            )
+        )
+    ).scalar() or 0
+    if total_cards > settings.KN_MAX_BUILD_CARDS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Bộ thẻ này có {total_cards:,} thẻ, vượt quá giới hạn "
+                f"{settings.KN_MAX_BUILD_CARDS:,} thẻ cho một lần xây dựng. "
+                "Hãy xây dựng mạng tri thức cho từng bộ thẻ con thay vì cho toàn bộ cây."
             ),
         )
 

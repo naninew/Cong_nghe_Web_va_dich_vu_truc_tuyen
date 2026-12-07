@@ -23,7 +23,7 @@
 
       <div class="flex items-center gap-3">
         <button
-          v-if="!knowledgeStore.isBuilding"
+          v-if="!knowledgeStore.isBuilding && canBuild"
           @click="handleBuild"
           class="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary text-on-primary text-xs font-bold shadow-[0_3px_0_0_#1a0f91] active:translate-y-[2px] active:shadow-none hover:bg-primary-container transition-all"
         >
@@ -31,12 +31,21 @@
           <span>{{ knowledgeStore.graph ? 'Xây Dựng Lại' : 'Xây Dựng Mạng Tri Thức' }}</span>
         </button>
         <button
-          v-else
+          v-else-if="knowledgeStore.isBuilding"
           disabled
           class="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-surface-container-low text-on-surface-variant text-xs font-bold cursor-not-allowed"
         >
           <span class="material-symbols-outlined animate-spin text-base">progress_activity</span>
           <span>Đang xây dựng...</span>
+        </button>
+        <button
+          v-else
+          disabled
+          class="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-surface-container-low text-on-surface-variant text-xs font-bold cursor-not-allowed"
+          title="Bộ thẻ này quá lớn. Hãy dựng mạng cho từng bộ thẻ con."
+        >
+          <span class="material-symbols-outlined text-base">hourglass_top</span>
+          <span>Quá Lớn - Dựng Cho Deck Con</span>
         </button>
       </div>
     </div>
@@ -53,6 +62,22 @@
           Mô hình BGE-M3 chỉ hiểu nội dung chữ, nên các thẻ mà nghĩa được gói trong hình sẽ
           không được phân tích đầy đủ. Mạng tri thức vẫn dựng được nhưng độ chính xác
           của các liên kết liên quan có thể thấp hơn.
+        </p>
+      </div>
+    </div>
+
+    <!-- Deck too large to build in one go -->
+    <div
+      v-if="isTooLarge"
+      class="flex items-start gap-3 p-4 rounded-2xl bg-orange-50 border border-orange-300 text-orange-900"
+    >
+      <span class="material-symbols-outlined text-xl shrink-0">hourglass_top</span>
+      <div class="text-xs leading-relaxed">
+        <p class="font-bold">Bộ thẻ này quá lớn để dựng mạng trong một lần.</p>
+        <p class="mt-1">
+          Có <strong>{{ knowledgeStore.eligibility?.total_cards?.toLocaleString() }}</strong> thẻ
+          (bao gồm cả bộ thẻ con), vượt quá giới hạn an toàn. Hãy mở từng bộ thẻ con
+          và dựng mạng riêng cho từng bộ - kết quả sẽ chính xác hơn và nhanh hơn nhiều.
         </p>
       </div>
     </div>
@@ -270,15 +295,35 @@ function masteryLabel(level: KnMasteryLevel): string {
   }
 }
 
+// Same limit as the backend (KN_MAX_BUILD_CARDS).
+const MAX_BUILD_CARDS = 5000;
+
+const isTooLarge = computed(
+  () => (knowledgeStore.eligibility?.total_cards ?? 0) > MAX_BUILD_CARDS
+);
+
+const canBuild = computed(() => !isTooLarge.value);
+
 async function handleBuild() {
   await knowledgeStore.buildNetwork(deckId.value);
+  // Refresh the eligibility so the "too large" banner and the build button
+  // reflect the new state of the deck.
+  await knowledgeStore.fetchEligibility(deckId.value);
 }
 
 onMounted(async () => {
   if (!deckStore.decks.length) {
     await deckStore.fetchDecks();
   }
-  await knowledgeStore.fetchEligibility(deckId.value);
+
+  // Ask the backend whether the deck has a network before downloading it.
+  // A deck tree can hold tens of thousands of cards; fetching the graph of a
+  // deck that was never built would flood the browser and freeze Cytoscape.
+  const eligibility = await knowledgeStore.fetchEligibility(deckId.value);
+  if (!eligibility || !eligibility.is_ready) {
+    return;
+  }
+
   await Promise.all([
     knowledgeStore.fetchGraph(deckId.value),
     knowledgeStore.fetchAnalysis(deckId.value),

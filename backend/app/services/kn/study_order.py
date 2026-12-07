@@ -71,6 +71,10 @@ class KnowledgeStudyOrder:
         new_card_ids = {c.id for c in new_cards}
 
         # --- Edges of this deck ----------------------------------------
+        # Each network owns its edges, so only the network of THIS deck is
+        # used. When the deck has not been built yet there is no relation to
+        # follow and the ordinary order applies. A deck that has been built
+        # shows the relations of its own scope - the deck and its subdecks.
         edge_stmt = select(KnowledgeEdge).where(
             KnowledgeEdge.user_id == user_id,
             KnowledgeEdge.deck_id == deck_id,

@@ -51,6 +51,10 @@ class Settings(BaseSettings):
     # --- Knowledge Network: Graph parameters ---
     KN_TOP_K: int = 10
     KN_SIMILARITY_THRESHOLD: float = 0.7
+    # A deck (with its subdecks) larger than this cannot be turned into a
+    # knowledge network in one go: the KNN pass is quadratic on the SQLite
+    # fallback and the resulting graph would not fit in a browser.
+    KN_MAX_BUILD_CARDS: int = 5000
 
     class Config:
         env_file = ".env"

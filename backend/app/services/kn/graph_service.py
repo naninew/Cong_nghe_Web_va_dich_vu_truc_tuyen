@@ -17,14 +17,14 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import String, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from ...core.config import settings
 from ...models.card import Card, Note
 from ...models.deck import Deck
-from ...models.knowledge import CardEmbedding, KnowledgeEdge
+from ...models.knowledge import CardEmbedding, KnowledgeEdge, KnowledgeNetwork
 from ...models.notetype import Notetype
 from ...services.deck_service import DeckService
 from ..study_service import StudyService
@@ -160,12 +160,17 @@ class KnowledgeNetworkService:
             card_ids: List[int] = []
             note_ids: List[int] = []
             hashes: List[str] = []
+            card_deck_ids: List[int] = []
             for card in cards:
                 text = await KnowledgeNetworkService._card_text(card)
                 texts.append(text)
                 card_ids.append(card.id)
                 note_ids.append(card.note_id)
                 hashes.append(content_hash(text))
+                # The vector belongs to the card, not to the network: it is
+                # stored under the card's own deck so that building a parent
+                # deck does not steal the embeddings of its children.
+                card_deck_ids.append(card.deck_id)
 
             # --- 2. Embed -------------------------------------------------
             job.update({"progress_percent": 15, "stage": "Đang sinh vector ngữ nghĩa (BGE-M3)..."})
@@ -180,6 +185,7 @@ class KnowledgeNetworkService:
                     "note_id": note_ids[i],
                     "content_hash": hashes[i],
                     "vector": vectors[i].tolist(),
+                    "deck_id": card_deck_ids[i],
                 }
                 for i in range(len(card_ids))
             ]
@@ -201,8 +207,17 @@ class KnowledgeNetworkService:
             threshold = settings.KN_SIMILARITY_THRESHOLD
             top_k = settings.KN_TOP_K
 
+            # The comparison scope of THIS network: the deck and its
+            # subdecks. A parent deck therefore discovers the relations that
+            # cross its subdecks, which a child network cannot show.
             for index, source_id in enumerate(card_ids):
-                neighbours = await store.knn(user_id, deck_id, source_id, k=top_k, threshold=threshold)
+                neighbours = await store.knn(
+                    user_id,
+                    deck_ids,
+                    source_id,
+                    k=top_k,
+                    threshold=threshold,
+                )
                 for target_id, sim in neighbours:
                     if target_id == source_id:
                         continue
@@ -228,6 +243,31 @@ class KnowledgeNetworkService:
                     for src, dst, sim in edges
                 ]
             )
+            # The marker of the network itself: it exists as soon as it has
+            # been built, even when it holds no edge at all.
+            existing_network = (
+                await db.execute(
+                    select(KnowledgeNetwork).where(
+                        KnowledgeNetwork.user_id == user_id,
+                        KnowledgeNetwork.deck_id == deck_id,
+                    )
+                )
+            ).scalars().first()
+            if existing_network is None:
+                db.add(
+                    KnowledgeNetwork(
+                        user_id=user_id,
+                        deck_id=deck_id,
+                        model=embedder.model_name,
+                        card_count=len(card_ids),
+                        edge_count=len(edges),
+                    )
+                )
+            else:
+                existing_network.model = embedder.model_name
+                existing_network.card_count = len(card_ids)
+                existing_network.edge_count = len(edges)
+                existing_network.built_at = datetime.utcnow()
             await db.commit()
             job["edges_created"] = len(edges)
             job.update({"progress_percent": 92, "stage": f"Đã tạo {len(edges)} liên kết"})
@@ -392,40 +432,87 @@ class KnowledgeNetworkService:
     # ------------------------------------------------------------------
 
     @staticmethod
-    async def get_graph(
+    async def _load_network(
         db: AsyncSession,
         user_id: str,
         deck_id: int,
-    ) -> Dict[str, Any]:
+    ) -> Optional[Tuple[Dict[int, Card], List[Tuple[int, int, float]]]]:
         """
-        Return the knowledge graph of a deck.
+        Load the raw material of a deck's knowledge network.
 
-        Payload: ``{ nodes, edges, clusters, stats }``.
+        Returns ``(card_by_id, edge_tuples)`` or ``None`` when the deck has no
+        network yet - i.e. nothing has ever been embedded for it.
+
+        The early exit matters: a deck tree can hold tens of thousands of
+        cards, and rendering them as isolated nodes would both flood the
+        browser and freeze Cytoscape's layout. A deck that has not been built
+        must simply show the empty state.
+
+        Scope: every network owns its own edges, stored under the exact
+        ``deck_id`` it was built for. A parent deck therefore has its own
+        network - built by a KNN pass over the whole tree, including the
+        relations that cross its subdecks - and must not borrow the edges of
+        its children, which were computed on a smaller scope.
         """
         deck_ids = await DeckService.get_deck_and_child_ids(db, user_id, deck_id)
 
+        # A network exists only if it has been built for THIS deck. The
+        # marker is stored separately from the edges so that a deck with a
+        # single card (and therefore no neighbour at all) still counts as
+        # built.
+        network = (
+            await db.execute(
+                select(KnowledgeNetwork).where(
+                    KnowledgeNetwork.user_id == user_id,
+                    KnowledgeNetwork.deck_id == deck_id,
+                )
+            )
+        ).scalars().first()
+        if network is None:
+            return None
+
+        # The nodes are the cards of the scope (the deck and its subdecks)
+        # that have a semantic vector.
+        embedded_ids = select(CardEmbedding.card_id).where(
+            CardEmbedding.user_id == user_id,
+            CardEmbedding.deck_id.in_(deck_ids),
+        )
         card_stmt = (
             select(Card)
             .options(selectinload(Card.note))
-            .where(Card.user_id == user_id, Card.deck_id.in_(deck_ids))
+            .where(
+                Card.user_id == user_id,
+                Card.deck_id.in_(deck_ids),
+                Card.id.in_(embedded_ids),
+            )
             .order_by(Card.id)
         )
         cards = (await db.execute(card_stmt)).scalars().all()
         card_by_id = {c.id: c for c in cards}
-        card_ids = list(card_by_id.keys())
 
         edge_stmt = select(KnowledgeEdge).where(
             KnowledgeEdge.user_id == user_id,
             KnowledgeEdge.deck_id == deck_id,
         )
         edges_rows = (await db.execute(edge_stmt)).scalars().all()
-        edge_tuples = [(e.source_card_id, e.target_card_id, e.similarity) for e in edges_rows]
         edge_tuples = [
-            (s, t, sim)
-            for s, t, sim in edge_tuples
-            if s in card_by_id and t in card_by_id
+            (e.source_card_id, e.target_card_id, e.similarity)
+            for e in edges_rows
+            if e.source_card_id in card_by_id and e.target_card_id in card_by_id
         ]
+        return card_by_id, edge_tuples
 
+    @staticmethod
+    def _build_nodes(
+        card_by_id: Dict[int, Card],
+        edge_tuples: Sequence[Tuple[int, int, float]],
+    ) -> Tuple[List[Dict[str, Any]], Dict[int, int], Dict[int, int]]:
+        """
+        Turn the raw cards and edges into node payloads.
+
+        Returns ``(nodes, cluster_map, degree)``.
+        """
+        card_ids = list(card_by_id.keys())
         cluster_map = KnowledgeNetworkService.compute_clusters(card_ids, edge_tuples)
 
         degree: Dict[int, int] = {cid: 0 for cid in card_ids}
@@ -434,18 +521,8 @@ class KnowledgeNetworkService:
         for _src, dst, _sim in edge_tuples:
             degree[dst] = degree.get(dst, 0) + 1
 
-        # Average similarity per cluster, used for the "cluster cohesion" metric.
-        sim_sum: Dict[int, float] = {}
-        sim_count: Dict[int, int] = {}
-        for src, dst, sim in edge_tuples:
-            cid = cluster_map.get(src)
-            if cid is None:
-                continue
-            sim_sum[cid] = sim_sum.get(cid, 0.0) + sim
-            sim_count[cid] = sim_count.get(cid, 0) + 1
-
         nodes: List[Dict[str, Any]] = []
-        for card in cards:
+        for card in card_by_id.values():
             note = card.note
             term = ""
             if note and note.fields:
@@ -467,6 +544,41 @@ class KnowledgeNetworkService:
                     "queue": card.queue,
                 }
             )
+        return nodes, cluster_map, degree
+
+    @staticmethod
+    async def get_graph(
+        db: AsyncSession,
+        user_id: str,
+        deck_id: int,
+    ) -> Dict[str, Any]:
+        """
+        Return the knowledge graph of a deck.
+
+        Payload: ``{ nodes, edges, clusters, stats }``.
+
+        A deck that has never been built returns an empty graph instead of a
+        forest of disconnected nodes.
+        """
+        loaded = await KnowledgeNetworkService._load_network(db, user_id, deck_id)
+        if loaded is None:
+            return KnowledgeNetworkService._empty_graph(deck_id)
+
+        card_by_id, edge_tuples = loaded
+        nodes, cluster_map, _degree = KnowledgeNetworkService._build_nodes(
+            card_by_id, edge_tuples
+        )
+        card_ids = list(card_by_id.keys())
+
+        # Average similarity per cluster, used for the "cluster cohesion" metric.
+        sim_sum: Dict[int, float] = {}
+        sim_count: Dict[int, int] = {}
+        for src, dst, sim in edge_tuples:
+            cid = cluster_map.get(src)
+            if cid is None:
+                continue
+            sim_sum[cid] = sim_sum.get(cid, 0.0) + sim
+            sim_count[cid] = sim_count.get(cid, 0) + 1
 
         edges: List[Dict[str, Any]] = [
             {
@@ -504,6 +616,23 @@ class KnowledgeNetworkService:
             },
         }
 
+    @staticmethod
+    def _empty_graph(deck_id: int) -> Dict[str, Any]:
+        """Payload of a deck whose knowledge network has not been built yet."""
+        return {
+            "deck_id": deck_id,
+            "nodes": [],
+            "edges": [],
+            "clusters": [],
+            "stats": {
+                "total_nodes": 0,
+                "total_edges": 0,
+                "total_clusters": 0,
+                "threshold": settings.KN_SIMILARITY_THRESHOLD,
+                "top_k": settings.KN_TOP_K,
+            },
+        }
+
     # ------------------------------------------------------------------
     # Analysis
     # ------------------------------------------------------------------
@@ -521,18 +650,49 @@ class KnowledgeNetworkService:
           clusters      - the knowledge clusters with their size and cohesion
           isolated      - cards with no relation at all (fragmented knowledge)
           weak_hub      - highly connected cards the user has not mastered
+
+        The raw cards and edges are loaded once through ``_load_network``
+        instead of going through ``get_graph``: rebuilding the whole graph
+        payload only to throw it away would double the query cost.
         """
-        graph = await KnowledgeNetworkService.get_graph(db, user_id, deck_id)
-        nodes = graph["nodes"]
-        edges = graph["edges"]
+        loaded = await KnowledgeNetworkService._load_network(db, user_id, deck_id)
+        if loaded is None:
+            return {
+                "deck_id": deck_id,
+                "clusters": [],
+                "isolated": [],
+                "weak_hub": [],
+                "summary": {
+                    "total_nodes": 0,
+                    "total_edges": 0,
+                    "isolated_count": 0,
+                    "weak_hub_count": 0,
+                    "cluster_count": 0,
+                    "largest_cluster": 0,
+                },
+            }
+
+        card_by_id, edge_tuples = loaded
+        nodes, cluster_map, degree = KnowledgeNetworkService._build_nodes(
+            card_by_id, edge_tuples
+        )
+
+        # Cluster cohesion: average similarity inside each cluster.
+        sim_sum: Dict[int, float] = {}
+        sim_count: Dict[int, int] = {}
+        for src, dst, sim in edge_tuples:
+            cid = cluster_map.get(src)
+            if cid is None:
+                continue
+            sim_sum[cid] = sim_sum.get(cid, 0.0) + sim
+            sim_count[cid] = sim_count.get(cid, 0) + 1
 
         by_cluster: Dict[int, List[Dict[str, Any]]] = {}
         for node in nodes:
             by_cluster.setdefault(node["cluster_id"], []).append(node)
 
         cluster_payload = []
-        for cluster in graph["clusters"]:
-            members = by_cluster.get(cluster["id"], [])
+        for cid, members in by_cluster.items():
             # The representative word is the shortest meaningful term of the cluster.
             representative = min(
                 (m["term"] for m in members if m["term"]),
@@ -541,9 +701,11 @@ class KnowledgeNetworkService:
             )
             cluster_payload.append(
                 {
-                    "id": cluster["id"],
-                    "size": cluster["size"],
-                    "avg_similarity": cluster["avg_similarity"],
+                    "id": cid,
+                    "size": len(members),
+                    "avg_similarity": round(sim_sum.get(cid, 0.0) / sim_count[cid], 4)
+                    if sim_count.get(cid)
+                    else 0.0,
                     "representative": representative,
                     "members": [
                         {"id": m["id"], "label": m["label"], "mastery_level": m["mastery_level"]}
@@ -561,7 +723,7 @@ class KnowledgeNetworkService:
                 "cluster_id": n["cluster_id"],
             }
             for n in nodes
-            if n["degree"] == 0
+            if degree.get(n["id"], 0) == 0
         ]
 
         # A "hub" is a card with many links; a "weak hub" is one the user
@@ -581,12 +743,6 @@ class KnowledgeNetworkService:
         ]
         weak_hub.sort(key=lambda n: n["degree"], reverse=True)
 
-        # Average similarity per card, to highlight the strongest relations.
-        sim_by_card: Dict[int, List[float]] = {}
-        for edge in edges:
-            sim_by_card.setdefault(edge["source"], []).append(edge["similarity"])
-            sim_by_card.setdefault(edge["target"], []).append(edge["similarity"])
-
         return {
             "deck_id": deck_id,
             "clusters": cluster_payload,
@@ -594,7 +750,7 @@ class KnowledgeNetworkService:
             "weak_hub": weak_hub,
             "summary": {
                 "total_nodes": len(nodes),
-                "total_edges": len(edges),
+                "total_edges": len(edge_tuples),
                 "isolated_count": len(isolated),
                 "weak_hub_count": len(weak_hub),
                 "cluster_count": len(cluster_payload),
@@ -621,34 +777,73 @@ class KnowledgeNetworkService:
         """
         deck_ids = await DeckService.get_deck_and_child_ids(db, user_id, deck_id)
 
-        stmt = (
-            select(Note.fields)
-            .join(Card, Card.note_id == Note.id)
-            .where(Card.user_id == user_id, Card.deck_id.in_(deck_ids))
-        )
-        rows = (await db.execute(stmt)).all()
+        # The picture detection is done in SQL: a deck tree can hold tens of
+        # thousands of cards and pulling every note field into Python would
+        # take seconds on each page load.
+        total_cards = (
+            await db.execute(
+                select(func.count(Card.id)).where(
+                    Card.user_id == user_id, Card.deck_id.in_(deck_ids)
+                )
+            )
+        ).scalar() or 0
 
         has_images = False
         has_text = False
-        total_cards = 0
-        for row in rows:
-            fields = row[0] or []
-            total_cards += 1
-            joined = " ".join(str(f) for f in fields)
-            if "<img" in joined.lower():
-                has_images = True
-            if clean_text(joined):
-                has_text = True
+        if total_cards:
+            # A note holds its fields as a JSON array; the LIKE test looks for
+            # the "<img" marker anywhere inside it.
+            image_count = (
+                await db.execute(
+                    select(func.count(Note.id))
+                    .join(Card, Card.note_id == Note.id)
+                    .where(
+                        Card.user_id == user_id,
+                        Card.deck_id.in_(deck_ids),
+                        func.lower(func.cast(Note.fields, String)).like("%<img%"),
+                    )
+                )
+            ).scalar() or 0
+            has_images = image_count > 0
 
-        embedded = await VectorStore(db).count_for_deck(user_id, deck_id)
+            # A note carries no usable text when every field is empty.
+            text_count = (
+                await db.execute(
+                    select(func.count(Note.id))
+                    .join(Card, Card.note_id == Note.id)
+                    .where(
+                        Card.user_id == user_id,
+                        Card.deck_id.in_(deck_ids),
+                        func.length(func.trim(func.replace(func.cast(Note.fields, String), '["", ""]', ""))) > 0,
+                    )
+                )
+            ).scalar() or 0
+            has_text = text_count > 0
+
+        # The number of embedded cards of the SCOPE (this deck and its
+        # subdecks): a vector belongs to the card, so it can be reused by
+        # several networks.
+        embedded = await VectorStore(db).count_for_deck(user_id, deck_ids)
+
+        # A network exists for this exact deck when it has been built: the
+        # marker is stored under the deck id it was built for.
+        has_network = (
+            await db.execute(
+                select(func.count(KnowledgeNetwork.id)).where(
+                    KnowledgeNetwork.user_id == user_id,
+                    KnowledgeNetwork.deck_id == deck_id,
+                )
+            )
+        ).scalar() or 0
 
         return {
             "deck_id": deck_id,
             "total_cards": total_cards,
             "embedded_cards": embedded,
+            "has_network": bool(has_network),
             "has_images": has_images,
             "has_text": has_text,
-            "is_ready": embedded > 0 and total_cards > 0,
+            "is_ready": bool(has_network),
             "threshold": settings.KN_SIMILARITY_THRESHOLD,
             "top_k": settings.KN_TOP_K,
         }

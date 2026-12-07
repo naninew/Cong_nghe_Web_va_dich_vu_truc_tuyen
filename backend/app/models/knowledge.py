@@ -81,7 +81,15 @@ class VectorType(TypeDecorator):
 
 
 class CardEmbedding(Base):
-    """One dense semantic vector per flashcard."""
+    """
+    One dense semantic vector per flashcard.
+
+    ``deck_id`` is the deck the card physically belongs to, never the deck
+    whose network was built. The semantic vector of a card does not depend on
+    the scope it was compared in, so a vector is stored once and reused by
+    every network that contains the card. Building a parent deck therefore
+    never steals the embeddings of its subdecks.
+    """
 
     __tablename__ = "card_embeddings"
 
@@ -101,12 +109,43 @@ class CardEmbedding(Base):
     )
 
 
+class KnowledgeNetwork(Base):
+    """
+    Marker of a built knowledge network.
+
+    A network exists as soon as it has been built, even when it contains no
+    edge at all (a deck with a single card has no neighbour). The marker is
+    therefore stored separately from the edges themselves.
+    """
+
+    __tablename__ = "knowledge_networks"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    deck_id = Column(BigInteger, ForeignKey("decks.id", ondelete="CASCADE"), nullable=False, index=True)
+    model = Column(String(128), nullable=False)        # embedding model used
+    card_count = Column(Integer, nullable=False, default=0)
+    edge_count = Column(Integer, nullable=False, default=0)
+    built_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "deck_id", name="uq_knowledge_network_user_deck"),
+        Index("idx_knowledge_networks_user_deck", "user_id", "deck_id"),
+    )
+
+
 class KnowledgeEdge(Base):
     """
     A directed KNN relation between two flashcards, materialised at build time.
 
     ``similarity`` is the cosine similarity between the two embeddings and is
     always >= the configured threshold (KN_SIMILARITY_THRESHOLD).
+
+    ``deck_id`` is the deck whose network was built. Each deck owns its own
+    set of edges: the relations of a parent deck are computed over the whole
+    subdeck tree and therefore differ from the relations of its children.
+    The uniqueness is per deck so that two networks can both contain the same
+    pair of cards.
     """
 
     __tablename__ = "knowledge_edges"
@@ -120,11 +159,13 @@ class KnowledgeEdge(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     __table_args__ = (
-        UniqueConstraint("source_card_id", "target_card_id", name="uq_knowledge_edge_pair"),
+        UniqueConstraint(
+            "deck_id", "source_card_id", "target_card_id", name="uq_knowledge_edge_pair"
+        ),
         Index("idx_knowledge_edges_user_deck", "user_id", "deck_id"),
         Index("idx_knowledge_edges_source", "source_card_id"),
         Index("idx_knowledge_edges_target", "target_card_id"),
     )
 
 
-__all__ = ["CardEmbedding", "KnowledgeEdge", "VectorType"]
+__all__ = ["CardEmbedding", "KnowledgeEdge", "KnowledgeNetwork", "VectorType"]
