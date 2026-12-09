@@ -225,3 +225,6 @@ package-lock.json
 
 # Database
 memora.db
+
+# Local embedding models (BGE-M3 snapshot, several hundred MB)
+backend/models/
