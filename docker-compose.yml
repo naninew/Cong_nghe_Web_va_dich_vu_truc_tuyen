@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: pgvector/pgvector:16-alpine
+    image: pgvector/pgvector:pg16
     container_name: memora_postgres
     restart: always
     environment:
@@ -32,7 +32,7 @@ services:
     volumes:
       - ./backend/app:/app/app
       - media_storage:/app/media
-      - model_cache:/app/models
+      - ./backend/models:/app/models
     depends_on:
       - postgres
     networks:
@@ -68,7 +68,6 @@ services:
 volumes:
   postgres_data:
   media_storage:
-  model_cache:
 
 networks:
   memora_net:

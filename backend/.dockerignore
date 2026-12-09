@@ -1,0 +1,11 @@
+# Local model weights are mounted at runtime via docker-compose, not baked into the image
+models/
+# Python artifacts
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+# Local database / logs
+*.db
+*.log
