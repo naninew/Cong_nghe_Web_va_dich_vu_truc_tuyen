@@ -258,7 +258,7 @@ async function saveProfile() {
 
 async function switchAccount(email: string, name: string) {
   try {
-    await authStore.loginDev(email, name);
+    await authStore.loginWithDev(email, name);
     await deckStore.fetchDecks();
     displayName.value = authStore.user?.display_name || '';
     selectedAvatar.value = authStore.user?.avatar_url || avatarPresets[0];

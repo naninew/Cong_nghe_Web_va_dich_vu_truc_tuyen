@@ -34,6 +34,7 @@ from ..anki_core import (
     TemplateRenderer,
 )
 from .deck_service import DeckService
+from .kn.study_order import KnowledgeStudyOrder
 
 
 # In-memory store for today's custom daily limit bonuses: key = "{user_id}:{day_num}:{deck_id}"
@@ -296,7 +297,17 @@ class StudyService:
         user_id: str,
         deck_id: Optional[int] = None,
         filter_mode: str = "all",
+        mode: str = "srs",
     ) -> StudyQueueResponse:
+        """
+        Fetch the next card to study.
+
+        ``mode="srs"``      - classic Anki ordering (default).
+        ``mode="knowledge"`` - identical SRS behaviour for learning/review
+                              cards; only the NEW cards are reordered so that
+                          the closest relative of what was just learned comes
+                          first (see KnowledgeStudyOrder).
+        """
         now_ts, today_days, day_start_dt = StudyService.get_day_timing()
         cfg_limits = await StudyService.load_deck_config(db, user_id, deck_id)
 
@@ -384,7 +395,12 @@ class StudyService:
             if not card and filter_mode in ("all", "due_only") and remaining_review_quota > 0:
                 card = await first(Card.queue == 2, Card.due <= today_days, order_by=(Card.due,))
             if not card and filter_mode in ("all", "new_only") and remaining_new_quota > 0:
-                card = await first(Card.queue == 0, order_by=(Card.due, Card.id))
+                if mode == "knowledge" and deck_id:
+                    # Knowledge-network ordering: the new card related to what
+                    # the user just studied comes first.
+                    card = await KnowledgeStudyOrder.next_new_card(db, user_id, deck_id)
+                else:
+                    card = await first(Card.queue == 0, order_by=(Card.due, Card.id))
             if not card:
                 card = await first(
                     Card.queue == 1, Card.due <= now_ts + LEARN_AHEAD_SECS, order_by=(Card.due,)

@@ -3,7 +3,7 @@ Study Endpoints: Queued card retrieval and SRS rating submission.
 """
 
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...db.session import get_db
@@ -25,11 +25,17 @@ router = APIRouter(prefix="/study", tags=["study"])
 async def get_study_card(
     deck_id: Optional[int] = None,
     filter_mode: str = "all",
+    mode: str = Query("srs", pattern="^(srs|knowledge)$"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Fetch next scheduled card in the study queue (Learning -> Due -> New), optionally filtered."""
-    return await StudyService.get_next_queued_card(db, user.id, deck_id, filter_mode)
+    """
+    Fetch next scheduled card in the study queue (Learning -> Due -> New), optionally filtered.
+
+    ``mode="knowledge"`` keeps the Anki scheduling untouched for learning and
+    review cards and only reorders the NEW cards using the knowledge network.
+    """
+    return await StudyService.get_next_queued_card(db, user.id, deck_id, filter_mode, mode)
 
 
 @router.post("/answer", response_model=CardAnswerResponse)

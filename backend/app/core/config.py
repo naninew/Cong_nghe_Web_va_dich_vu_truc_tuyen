@@ -40,6 +40,24 @@ class Settings(BaseSettings):
     # Media Storage
     MEDIA_DIR: str = "./media"
 
+    # --- Knowledge Network: Embedding ---
+    EMBEDDING_MODEL_NAME: str = "BAAI/bge-m3"
+    EMBEDDING_MODEL_PATH: str = "./models/bge-m3"
+    EMBEDDING_DIM: int = 1024
+    # "cuda" uses the NVIDIA GPU; "cpu" is the fallback. Set it to "auto" to
+    # pick the GPU when one is available.
+    EMBEDDING_DEVICE: str = "auto"
+    EMBEDDING_BATCH_SIZE: int = 32
+    EMBEDDING_MAX_LENGTH: int = 512
+
+    # --- Knowledge Network: Graph parameters ---
+    KN_TOP_K: int = 10
+    KN_SIMILARITY_THRESHOLD: float = 0.7
+    # A deck (with its subdecks) larger than this cannot be turned into a
+    # knowledge network in one go: the KNN pass is quadratic on the SQLite
+    # fallback and the resulting graph would not fit in a browser.
+    KN_MAX_BUILD_CARDS: int = 5000
+
     class Config:
         env_file = ".env"
         case_sensitive = True
