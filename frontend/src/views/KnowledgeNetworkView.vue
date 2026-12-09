@@ -253,7 +253,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted } from 'vue';
+import { computed, onMounted, onUnmounted, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useKnowledgeStore } from '../stores/knowledge';
 import { useDeckStore } from '../stores/deck';
@@ -305,32 +305,36 @@ const isTooLarge = computed(
 const canBuild = computed(() => !isTooLarge.value);
 
 async function handleBuild() {
+  // The token makes sure the refresh below is discarded when the user has
+  // already navigated to another deck while the build was running.
+  const token = knowledgeStore.currentToken();
   await knowledgeStore.buildNetwork(deckId.value);
   // Refresh the eligibility so the "too large" banner and the build button
   // reflect the new state of the deck.
-  await knowledgeStore.fetchEligibility(deckId.value);
+  await knowledgeStore.fetchEligibility(deckId.value, token);
 }
 
 onMounted(async () => {
   if (!deckStore.decks.length) {
     await deckStore.fetchDecks();
   }
-
-  // Ask the backend whether the deck has a network before downloading it.
-  // A deck tree can hold tens of thousands of cards; fetching the graph of a
-  // deck that was never built would flood the browser and freeze Cytoscape.
-  const eligibility = await knowledgeStore.fetchEligibility(deckId.value);
-  if (!eligibility || !eligibility.is_ready) {
-    return;
-  }
-
-  await Promise.all([
-    knowledgeStore.fetchGraph(deckId.value),
-    knowledgeStore.fetchAnalysis(deckId.value),
-  ]);
+  await knowledgeStore.loadDeck(deckId.value);
 });
 
+// The router reuses this component when only the deck id changes, so
+// onMounted is not called again. Without this watcher the page would keep
+// showing the network of the previously visited deck.
+watch(
+  deckId,
+  async (id) => {
+    await knowledgeStore.loadDeck(id);
+  }
+);
+
 onUnmounted(() => {
-  knowledgeStore.stopPolling();
+  // Leaving the page (including via the browser's back button) must discard
+  // the in-flight requests: their responses would otherwise be applied to the
+  // next deck the user opens.
+  knowledgeStore.reset();
 });
 </script>

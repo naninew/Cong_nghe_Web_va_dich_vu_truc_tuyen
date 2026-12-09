@@ -308,7 +308,7 @@ function renderGraph(graph: KnGraph) {
 }
 
 onMounted(() => {
-  if (props.graph) renderGraph(props.graph);
+  if (props.graph && props.graph.nodes.length) renderGraph(props.graph);
 });
 
 watch(
@@ -316,8 +316,17 @@ watch(
   (graph) => {
     if (graph && graph.nodes.length) {
       renderGraph(graph);
+      return;
     }
-  }
+    // The graph became empty (e.g. the deck has no network yet): the old
+    // Cytoscape instance would still be drawn on the canvas, so it has to be
+    // destroyed explicitly.
+    if (cy) {
+      cy.destroy();
+      cy = null;
+    }
+  },
+  { immediate: true }
 );
 
 onBeforeUnmount(() => {
