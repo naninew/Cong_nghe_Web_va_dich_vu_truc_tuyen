@@ -359,6 +359,43 @@ async def list_notetypes(
     res = await db.execute(stmt)
     notetypes = res.scalars().all()
 
+    # Ensure existing accounts without notetypes receive a default Basic notetype
+    if not notetypes:
+        basic_notetype_id = int(str(uuid.uuid4().int)[:13])
+        basic_notetype = Notetype(
+            id=basic_notetype_id,
+            user_id=user.id,
+            name="Basic",
+            css=(
+                ".card {\n"
+                "  font-family: arial;\n"
+                "  font-size: 20px;\n"
+                "  text-align: center;\n"
+                "  color: black;\n"
+                "  background-color: white;\n"
+                "}\n"
+            ),
+        )
+        db.add(basic_notetype)
+        await db.flush()
+        db.add_all(
+            [
+                NotetypeField(notetype_id=basic_notetype_id, name="Front", ord=0),
+                NotetypeField(notetype_id=basic_notetype_id, name="Back", ord=1),
+                NotetypeTemplate(
+                    notetype_id=basic_notetype_id,
+                    name="Card 1",
+                    ord=0,
+                    qfmt="{{Front}}",
+                    afmt="{{FrontSide}}\n\n<hr id=answer>\n\n{{Back}}",
+                ),
+            ]
+        )
+        await db.commit()
+
+        res = await db.execute(stmt)
+        notetypes = res.scalars().all()
+
     return [
         {
             "id": nt.id,

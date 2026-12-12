@@ -5,13 +5,12 @@ inspected without downloading the BGE-M3 model.
 Uses the deterministic cluster-aware stand-in embedder, then materialises the
 edges and clusters exactly like the production build job does.
 
-Run with:
-    python scripts/seed_kn_dev.py <email>
+Run from the repository root with:
+    python backend/scripts/seed_kn_dev.py [username_or_email]
 """
 
 import asyncio
 import hashlib
-import os
 import sys
 from pathlib import Path
 
@@ -20,16 +19,14 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 import numpy as np
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, or_, select
 
 from app.db.session import AsyncSessionLocal, Base, engine
-from app.models.card import Card
 from app.models.deck import Deck
 from app.models.knowledge import CardEmbedding, KnowledgeEdge
 from app.models.user import User
 from app.services.kn.embedding import EmbeddingService
 from app.services.kn.graph_service import KnowledgeNetworkService
-from app.services.kn.vector_store import VectorStore
 
 CLUSTERS = 12
 
@@ -64,7 +61,8 @@ def install_fake_embedder():
 
 
 async def main() -> int:
-    email = sys.argv[1] if len(sys.argv) > 1 else "tester@example.com"
+    identifier = sys.argv[1].strip() if len(sys.argv) > 1 else "demo@gmail.com"
+    normalized = identifier.lower()
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -72,14 +70,31 @@ async def main() -> int:
     install_fake_embedder()
 
     async with AsyncSessionLocal() as db:
-        user = (await db.execute(select(User).where(User.email == email))).scalars().first()
+        user = (
+            await db.execute(
+                select(User).where(
+                    or_(
+                        func.lower(User.email) == normalized,
+                        func.lower(User.username) == normalized,
+                    )
+                )
+            )
+        ).scalars().first()
         if user is None:
-            print(f"User '{email}' not found.")
+            print(
+                f"[ERROR] User '{identifier}' not found. "
+                "Run 'python backend/scripts/seed_users.py' or register an account first."
+            )
             return 1
 
-        deck = (await db.execute(select(Deck).where(Deck.user_id == user.id).limit(1))).scalars().first()
+        deck = (
+            await db.execute(select(Deck).where(Deck.user_id == user.id).limit(1))
+        ).scalars().first()
         if deck is None:
-            print("No deck for this user.")
+            print(
+                f"[ERROR] No deck found for user '{user.username or user.email}'. "
+                "Import an .apkg deck first before seeding the knowledge network."
+            )
             return 1
 
         await db.execute(delete(KnowledgeEdge).where(KnowledgeEdge.user_id == user.id))
@@ -92,6 +107,7 @@ async def main() -> int:
 
         job = KnowledgeNetworkService.get_job_status(job_id)
         graph = await KnowledgeNetworkService.get_graph(db, user.id, deck.id)
+        print(f"User      : {user.username} ({user.email})")
         print(f"Deck      : {deck.name} (id={deck.id})")
         print(f"Status    : {job['status']} - {job['stage']}")
         print(f"Nodes     : {graph['stats']['total_nodes']}")

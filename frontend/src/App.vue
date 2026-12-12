@@ -1,6 +1,6 @@
 <template>
   <div class="min-h-screen bg-surface flex flex-col font-sans text-on-surface">
-    <!-- Desktop Sidebar (hidden on login and mobile) -->
+    <!-- Desktop Sidebar (hidden on auth pages and mobile) -->
     <AppSidebar v-if="!isAuthPage" />
 
     <!-- Desktop Header -->
@@ -30,7 +30,9 @@ import MobileBottomNav from './components/layout/MobileBottomNav.vue';
 const route = useRoute();
 const authStore = useAuthStore();
 
-const isAuthPage = computed(() => route.path === '/login');
+const isAuthPage = computed(
+  () => route.path === '/login' || route.path === '/register' || Boolean(route.meta.guestOnly)
+);
 
 onMounted(async () => {
   if (authStore.isAuthenticated && !authStore.user) {

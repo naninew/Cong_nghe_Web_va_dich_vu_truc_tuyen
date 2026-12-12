@@ -1,12 +1,57 @@
 export interface User {
   id: string;
+  username?: string | null;
   email: string;
   display_name: string;
-  avatar_url?: string;
+  avatar_url?: string | null;
   role: string;
   xp: number;
   streak_days: number;
   daily_goal?: number;
+  last_study_date?: string | null;
+  created_at?: string;
+}
+
+export interface CaptchaChallenge {
+  captcha_token: string;
+  image_base64: string;
+  expires_in: number;
+  enabled: boolean;
+}
+
+export interface LoginPayload {
+  identifier: string;
+  password: string;
+  captcha_token?: string;
+  captcha_code?: string;
+}
+
+export interface RegisterPayload {
+  username: string;
+  email: string;
+  password: string;
+  display_name?: string;
+  captcha_token?: string;
+  captcha_code?: string;
+}
+
+export interface AuthTokenResponse {
+  access_token: string;
+  refresh_token: string;
+  token_type: string;
+  user: User;
+}
+
+export interface UserUpdatePayload {
+  username?: string;
+  display_name?: string;
+  avatar_url?: string;
+  daily_goal?: number;
+}
+
+export interface ChangePasswordPayload {
+  current_password: string;
+  new_password: string;
 }
 
 export interface DeckCounts {
@@ -159,17 +204,7 @@ export interface StatsOverview {
   retention_rate: number | null;
 }
 
-export interface DevUser {
-  id: string;
-  email: string;
-  display_name: string;
-  avatar_url?: string;
-  role: string;
-  xp: number;
-  streak_days: number;
-}
-
-// --- Knowledge Network (Mạng tri thức) ---
+// --- Knowledge Network ---
 export type KnMasteryLevel = 'new' | 'learning' | 'weak' | 'strong' | 'mastered';
 
 export interface KnNode {

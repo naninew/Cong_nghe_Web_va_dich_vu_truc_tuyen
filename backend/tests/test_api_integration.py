@@ -1,6 +1,7 @@
 """
 Integration Tests for FastAPI Endpoints.
-Verifies Auth, Decks, Study Queue, Quiz Game Engine, and APKG Ingestion.
+Verifies CAPTCHA, Auth (Register, Login, Refresh, Change Password), Decks,
+Study Queue, Quiz Game Engine, and APKG Ingestion.
 """
 
 import os
@@ -8,6 +9,8 @@ import pytest
 from conftest import SAMPLE_APKG
 from httpx import AsyncClient, ASGITransport
 from app.main import app
+from app.core.captcha import create_captcha_token, verify_captcha
+from app.core.config import settings
 from app.db.session import engine, Base, AsyncSessionLocal
 from app.services.import_service import ImportService
 
@@ -25,14 +28,92 @@ async def test_full_api_workflow():
         assert res.status_code == 200
         assert res.json()["status"] == "healthy"
 
-        # 2. Dev login
-        login_res = await client.post(
-            "/api/v1/auth/dev-login",
-            json={"email": "tester@example.com", "display_name": "Test Scholar"},
+        # 1b. Verify CAPTCHA generation and validation
+        captcha_res = await client.get("/api/v1/auth/captcha")
+        assert captcha_res.status_code == 200, captcha_res.text
+        captcha_data = captcha_res.json()
+        assert captcha_data["image_base64"].startswith("data:image/png;base64,")
+        assert len(captcha_data["captcha_token"].split(".")) == 3
+        assert captcha_data["expires_in"] > 0
+
+        prev_captcha_enabled = settings.CAPTCHA_ENABLED
+        try:
+            settings.CAPTCHA_ENABLED = True
+
+            # Reject registration with an invalid CAPTCHA code
+            bad_reg_res = await client.post(
+                "/api/v1/auth/register",
+                json={
+                    "username": "badcaptcha",
+                    "email": "badcaptcha@example.com",
+                    "password": "TestPassword@123",
+                    "captcha_token": captcha_data["captcha_token"],
+                    "captcha_code": "WRONG",
+                },
+            )
+            assert bad_reg_res.status_code == 400
+            assert bad_reg_res.json()["detail"] == "Invalid or expired CAPTCHA code."
+
+            # Reject login with missing CAPTCHA fields
+            bad_login_res = await client.post(
+                "/api/v1/auth/login",
+                json={
+                    "identifier": "tester",
+                    "password": "TestPassword@123",
+                },
+            )
+            assert bad_login_res.status_code == 400
+            assert bad_login_res.json()["detail"] == "Invalid or expired CAPTCHA code."
+
+            # Verify case-insensitive token validation helper
+            valid_token = create_captcha_token("AB12C")
+            assert verify_captcha(valid_token, "ab12c") is True
+            assert verify_captcha(valid_token, "WRONG") is False
+        finally:
+            settings.CAPTCHA_ENABLED = prev_captcha_enabled
+
+        # 2. Register new user with valid CAPTCHA
+        reg_captcha_token = create_captcha_token("REG99")
+        reg_res = await client.post(
+            "/api/v1/auth/register",
+            json={
+                "username": "tester",
+                "email": "tester@example.com",
+                "password": "TestPassword@123",
+                "display_name": "Test Scholar",
+                "captcha_token": reg_captcha_token,
+                "captcha_code": "REG99",
+            },
         )
-        assert login_res.status_code == 200
+        assert reg_res.status_code == 201, reg_res.text
+        reg_data = reg_res.json()
+        assert reg_data["user"]["username"] == "tester"
+        assert reg_data["user"]["email"] == "tester@example.com"
+
+        # Reject duplicate username registration
+        dup_res = await client.post(
+            "/api/v1/auth/register",
+            json={
+                "username": "tester",
+                "email": "other@example.com",
+                "password": "TestPassword@123",
+            },
+        )
+        assert dup_res.status_code == 400
+        assert dup_res.json()["detail"] == "Username is already taken."
+
+        # Verify login with username and password
+        login_res = await client.post(
+            "/api/v1/auth/login",
+            json={
+                "identifier": "tester",
+                "password": "TestPassword@123",
+            },
+        )
+        assert login_res.status_code == 200, login_res.text
         login_data = login_res.json()
         token = login_data["access_token"]
+        refresh_token = login_data["refresh_token"]
         user_id = login_data["user"]["id"]
         headers = {"Authorization": f"Bearer {token}"}
 
@@ -40,6 +121,7 @@ async def test_full_api_workflow():
         me_res = await client.get("/api/v1/auth/me", headers=headers)
         assert me_res.status_code == 200
         assert me_res.json()["email"] == "tester@example.com"
+        assert me_res.json()["username"] == "tester"
 
         # 4. Ingest sample dataset into user account
         apkg_path = str(SAMPLE_APKG)
@@ -150,10 +232,32 @@ async def test_full_api_workflow():
             assert profile_res.status_code == 200
             assert profile_res.json()["display_name"] == "Senior Scholar"
 
-            # 14. Dev Users List
-            dev_users_res = await client.get("/api/v1/auth/dev-users")
-            assert dev_users_res.status_code == 200
-            assert len(dev_users_res.json()) > 0
+            # 14. Refresh Token & Password Change Flow
+            refresh_res = await client.post(
+                "/api/v1/auth/refresh",
+                json={"refresh_token": refresh_token},
+            )
+            assert refresh_res.status_code == 200
+            assert "access_token" in refresh_res.json()
+
+            pwd_res = await client.post(
+                "/api/v1/auth/change-password",
+                headers=headers,
+                json={
+                    "current_password": "TestPassword@123",
+                    "new_password": "NewPassword@456",
+                },
+            )
+            assert pwd_res.status_code == 200
+
+            relogin_res = await client.post(
+                "/api/v1/auth/login",
+                json={
+                    "identifier": "tester@example.com",
+                    "password": "NewPassword@456",
+                },
+            )
+            assert relogin_res.status_code == 200
 
             # 15. Stats Overview
             stats_res = await client.get("/api/v1/stats/overview", headers=headers)

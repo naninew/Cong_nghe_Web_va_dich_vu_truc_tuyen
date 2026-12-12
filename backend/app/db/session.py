@@ -3,13 +3,16 @@ Database Engine and Async Session Factory.
 Supports PostgreSQL (asyncpg) and SQLite (aiosqlite) dynamically.
 """
 
-from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
-from sqlalchemy.orm import declarative_base
+from sqlalchemy import event
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.orm import DeclarativeBase
+
 from ..core.config import settings
 
 # Engine configuration
 connect_args = {}
-if "sqlite" in settings.DATABASE_URL:
+is_sqlite = "sqlite" in settings.DATABASE_URL
+if is_sqlite:
     connect_args = {"check_same_thread": False}
 
 engine = create_async_engine(
@@ -19,6 +22,14 @@ engine = create_async_engine(
     connect_args=connect_args,
 )
 
+# Enable foreign key constraints on SQLite connections
+if is_sqlite:
+    @event.listens_for(engine.sync_engine, "connect")
+    def _set_sqlite_pragma(dbapi_connection, connection_record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
 AsyncSessionLocal = async_sessionmaker(
     bind=engine,
     class_=AsyncSession,
@@ -27,13 +38,19 @@ AsyncSessionLocal = async_sessionmaker(
     autoflush=False,
 )
 
-Base = declarative_base()
+
+class Base(DeclarativeBase):
+    """Base class for all SQLAlchemy ORM models."""
+    pass
 
 
 async def get_db():
-    """FastAPI dependency for obtaining async database session."""
+    """FastAPI dependency for obtaining an async database session."""
     async with AsyncSessionLocal() as session:
         try:
             yield session
+        except Exception:
+            await session.rollback()
+            raise
         finally:
             await session.close()

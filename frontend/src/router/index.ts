@@ -1,15 +1,17 @@
 import { createRouter, createWebHistory } from 'vue-router';
+import { ACCESS_TOKEN_KEY } from '../api/client';
+import AnalyticsView from '../views/AnalyticsView.vue';
+import CardBrowserView from '../views/CardBrowserView.vue';
 import DashboardView from '../views/DashboardView.vue';
+import DeckStatsView from '../views/DeckStatsView.vue';
+import KnowledgeNetworkView from '../views/KnowledgeNetworkView.vue';
 import LibraryView from '../views/LibraryView.vue';
-import StudyView from '../views/StudyView.vue';
+import LoginView from '../views/LoginView.vue';
+import ProfileView from '../views/ProfileView.vue';
 import QuizGameView from '../views/QuizGameView.vue';
 import QuizResultView from '../views/QuizResultView.vue';
-import AnalyticsView from '../views/AnalyticsView.vue';
-import DeckStatsView from '../views/DeckStatsView.vue';
-import CardBrowserView from '../views/CardBrowserView.vue';
-import ProfileView from '../views/ProfileView.vue';
-import LoginView from '../views/LoginView.vue';
-import KnowledgeNetworkView from '../views/KnowledgeNetworkView.vue';
+import RegisterView from '../views/RegisterView.vue';
+import StudyView from '../views/StudyView.vue';
 
 const router = createRouter({
   history: createWebHistory(),
@@ -22,6 +24,13 @@ const router = createRouter({
       path: '/login',
       name: 'login',
       component: LoginView,
+      meta: { guestOnly: true },
+    },
+    {
+      path: '/register',
+      name: 'register',
+      component: RegisterView,
+      meta: { guestOnly: true },
     },
     {
       path: '/dashboard',
@@ -86,11 +95,12 @@ const router = createRouter({
   ],
 });
 
-router.beforeEach((to, from, next) => {
-  const token = localStorage.getItem('memora_access_token');
+router.beforeEach((to, _from, next) => {
+  const token = localStorage.getItem(ACCESS_TOKEN_KEY);
+
   if (to.meta.requiresAuth && !token) {
     next('/login');
-  } else if (to.path === '/login' && token) {
+  } else if (to.meta.guestOnly && token) {
     next('/dashboard');
   } else {
     next();

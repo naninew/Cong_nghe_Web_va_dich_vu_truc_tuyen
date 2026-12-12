@@ -20,8 +20,13 @@ def _ensure_schema_columns(sync_conn):
     inspector = inspect(sync_conn)
     if "users" in inspector.get_table_names():
         cols = {c["name"] for c in inspector.get_columns("users")}
+        if "username" not in cols:
+            sync_conn.execute(text("ALTER TABLE users ADD COLUMN username VARCHAR(50)"))
+        if "password_hash" not in cols:
+            sync_conn.execute(text("ALTER TABLE users ADD COLUMN password_hash VARCHAR(255)"))
         if "daily_goal" not in cols:
             sync_conn.execute(text("ALTER TABLE users ADD COLUMN daily_goal INTEGER NOT NULL DEFAULT 50"))
+        sync_conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_username ON users (username)"))
 
 
 def _ensure_knowledge_constraints(sync_conn):

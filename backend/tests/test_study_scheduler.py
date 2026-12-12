@@ -6,6 +6,7 @@ Run from the repository root:  python -m pytest backend/tests
 """
 
 import itertools
+import re
 import uuid
 
 import pytest
@@ -51,10 +52,25 @@ def sample_states():
         yield CardState(card_id=1, card_type=CardType.LEARNING, queue=CardQueue.LEARNING, due=NOW, left=left)
     yield CardState(card_id=1, card_type=CardType.RELEARNING, queue=CardQueue.LEARNING, due=NOW, interval=3, left=1)
     for ivl, factor in ((1, 2500), (10, 2500), (100, 1300), (400, 3000)):
-        yield CardState(card_id=1, card_type=CardType.REVIEW, queue=CardQueue.REVIEW,
-                        due=TODAY, interval=ivl, factor=factor, reps=5)
-    yield CardState(card_id=1, card_type=CardType.REVIEW, queue=CardQueue.REVIEW, due=TODAY,
-                    interval=10, factor=2500, fsrs_stability=12.0, fsrs_difficulty=6.0)
+        yield CardState(
+            card_id=1,
+            card_type=CardType.REVIEW,
+            queue=CardQueue.REVIEW,
+            due=TODAY,
+            interval=ivl,
+            factor=factor,
+            reps=5,
+        )
+    yield CardState(
+        card_id=1,
+        card_type=CardType.REVIEW,
+        queue=CardQueue.REVIEW,
+        due=TODAY,
+        interval=10,
+        factor=2500,
+        fsrs_stability=12.0,
+        fsrs_difficulty=6.0,
+    )
 
 
 SCHEDULERS = [
@@ -132,8 +148,14 @@ def test_sm2_review_interval_ordering():
 def test_sm2_overdue_bonus():
     """A card answered 10 days late was remembered longer -> bigger intervals (Anki v2)."""
     sched = SM2Scheduler(DeckConfigParams(enable_fuzz=False))
-    on_time = CardState(card_id=1, card_type=CardType.REVIEW, queue=CardQueue.REVIEW,
-                        due=TODAY, interval=10, factor=2500)
+    on_time = CardState(
+        card_id=1,
+        card_type=CardType.REVIEW,
+        queue=CardQueue.REVIEW,
+        due=TODAY,
+        interval=10,
+        factor=2500,
+    )
     late = on_time.model_copy(update={"due": TODAY - 10})
     assert sched.review_intervals(on_time, TODAY) == {Rating.HARD: 12, Rating.GOOD: 25, Rating.EASY: 32}
     # hard = (10 + 10//4) * 1.2 = 14.4, good = (10 + 5) * 2.5 = 37.5, easy = 20 * 2.5 * 1.3 = 65
@@ -148,14 +170,26 @@ def test_fuzz_bounds_match_anki():
     assert lo < 365 < hi and hi - lo < 50
 
 
-@pytest.mark.parametrize("make", [lambda c: SM2Scheduler(c), lambda c: FSRSScheduler(c.model_copy(update={"fsrs_enabled": True}))])
+@pytest.mark.parametrize(
+    "make",
+    [lambda c: SM2Scheduler(c), lambda c: FSRSScheduler(c.model_copy(update={"fsrs_enabled": True}))],
+)
 def test_fuzz_is_deterministic_bounded_and_spreads_cards(make):
     sched = make(DeckConfigParams())
     plain = make(DeckConfigParams(enable_fuzz=False))
     goods = set()
     for cid in range(1, 200):
-        card = CardState(card_id=cid, card_type=CardType.REVIEW, queue=CardQueue.REVIEW, due=TODAY,
-                         interval=30, factor=2500, reps=7, fsrs_stability=30.0, fsrs_difficulty=5.0)
+        card = CardState(
+            card_id=cid,
+            card_type=CardType.REVIEW,
+            queue=CardQueue.REVIEW,
+            due=TODAY,
+            interval=30,
+            factor=2500,
+            reps=7,
+            fsrs_stability=30.0,
+            fsrs_difficulty=5.0,
+        )
         a = sched.schedule(card, Rating.GOOD, NOW, TODAY).interval
         assert a == sched.schedule(card, Rating.GOOD, NOW, TODAY).interval  # same input -> same result
         base = plain.schedule(card, Rating.GOOD, NOW, TODAY).interval
@@ -220,8 +254,15 @@ def test_fsrs_new_card_uses_learning_steps():
 
 def test_switch_sm2_to_fsrs_keeps_progress():
     """A mature SM-2 card must not be reset when the deck switches to FSRS."""
-    card = CardState(card_id=1, card_type=CardType.REVIEW, queue=CardQueue.REVIEW,
-                     due=TODAY, interval=100, factor=2500, reps=10)
+    card = CardState(
+        card_id=1,
+        card_type=CardType.REVIEW,
+        queue=CardQueue.REVIEW,
+        due=TODAY,
+        interval=100,
+        factor=2500,
+        reps=10,
+    )
     sm2_good = SM2Scheduler(DeckConfigParams()).schedule(card, Rating.GOOD, NOW, TODAY).interval
     fsrs_good = FSRSScheduler(DeckConfigParams(fsrs_enabled=True)).schedule(card, Rating.GOOD, NOW, TODAY)
     assert fsrs_good.interval > 100
@@ -231,8 +272,16 @@ def test_switch_sm2_to_fsrs_keeps_progress():
 
 def test_switch_fsrs_to_sm2_keeps_progress():
     fsrs = FSRSScheduler(DeckConfigParams(fsrs_enabled=True))
-    card = CardState(card_id=1, card_type=CardType.REVIEW, queue=CardQueue.REVIEW,
-                     due=TODAY, interval=60, factor=2500, fsrs_stability=60.0, fsrs_difficulty=5.0)
+    card = CardState(
+        card_id=1,
+        card_type=CardType.REVIEW,
+        queue=CardQueue.REVIEW,
+        due=TODAY,
+        interval=60,
+        factor=2500,
+        fsrs_stability=60.0,
+        fsrs_difficulty=5.0,
+    )
     assert fsrs.schedule(card, Rating.GOOD, NOW, TODAY).interval > 60
     assert SM2Scheduler(DeckConfigParams(enable_fuzz=False)).schedule(card, Rating.GOOD, NOW, TODAY).interval == 150
 
@@ -261,7 +310,10 @@ def test_field_content_is_not_reparsed_as_template():
 
 def test_japanese_filters():
     f = {"Reading": "漢字[かんじ] を 読[よ]む"}
-    assert front("{{furigana:Reading}}", f) == "<ruby><rb>漢字</rb><rt>かんじ</rt></ruby> を<ruby><rb>読</rb><rt>よ</rt></ruby>む"
+    assert (
+        front("{{furigana:Reading}}", f)
+        == "<ruby><rb>漢字</rb><rt>かんじ</rt></ruby> を<ruby><rb>読</rb><rt>よ</rt></ruby>む"
+    )
     assert front("{{kana:Reading}}", f) == "かんじ をよむ"
     assert front("{{kanji:Reading}}", f) == "漢字 を読む"
 
@@ -274,16 +326,21 @@ def test_type_answer_does_not_leak_on_front():
 
 
 def test_type_cloze_answer():
-    out = R.render_card("{{cloze:Text}}{{type:cloze:Text}}", "{{cloze:Text}}{{type:cloze:Text}}",
-                        {"Text": "{{c1::Hà Nội}} là thủ đô"})
+    out = R.render_card(
+        "{{cloze:Text}}{{type:cloze:Text}}",
+        "{{cloze:Text}}{{type:cloze:Text}}",
+        {"Text": "{{c1::Hà Nội}} là thủ đô"},
+    )
     assert "Hà Nội" not in out["front_html"]
     assert "Hà Nội" in out["back_html"]
 
 
 def test_special_fields():
     special = {"Tags": "N3 verb", "Deck": "JP::N3", "Subdeck": "N3", "Card": "Card 1", "Type": "Basic"}
-    assert front("{{Tags}}|{{Deck}}|{{Subdeck}}|{{Card}}|{{Type}}", {}, special_fields=special) == \
-        "N3 verb|JP::N3|N3|Card 1|Basic"
+    assert (
+        front("{{Tags}}|{{Deck}}|{{Subdeck}}|{{Card}}|{{Type}}", {}, special_fields=special)
+        == "N3 verb|JP::N3|N3|Card 1|Basic"
+    )
 
 
 def test_sanitizes_untrusted_field_html():
@@ -296,13 +353,12 @@ def test_sanitizes_untrusted_field_html():
 def test_sound_filename_is_escaped():
     out = front("{{A}}", {"A": "[sound:a'b\"<x>.mp3]"})
     assert "a'b" not in out.split("data-sound=")[0]
-    assert '<x>' not in out
+    assert "<x>" not in out
     assert "a%27b%22%3Cx%3E.mp3" in out
 
 
 def test_hint_ids_are_unique():
     out = front("{{hint:A}}{{hint:B}}", {"A": "1", "B": "2"})
-    import re
     ids = re.findall(r'id="(hint_body_\d+)"', out)
     assert len(ids) == 2 and ids[0] != ids[1]
 
@@ -312,19 +368,35 @@ def test_hint_ids_are_unique():
 # ---------------------------------------------------------------------------
 @pytest.mark.asyncio
 async def test_study_queue_uses_deck_config_and_does_not_loop():
+    from app.core.captcha import create_captcha_token
+    from app.db.session import AsyncSessionLocal, Base, engine
     from app.main import app
-    from app.db.session import engine, Base, AsyncSessionLocal
+    from app.models.card import Card, Note
     from app.models.deck import Deck
     from app.models.notetype import Notetype, NotetypeField, NotetypeTemplate
-    from app.models.card import Card, Note
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        email = f"study-{uuid.uuid4().hex[:8]}@example.com"
-        login = (await client.post("/api/v1/auth/dev-login", json={"email": email})).json()
+        uid = uuid.uuid4().hex[:8]
+        username = f"study_{uid}"
+        email = f"study-{uid}@example.com"
+        captcha_token = create_captcha_token("STD01")
+        reg_res = await client.post(
+            "/api/v1/auth/register",
+            json={
+                "username": username,
+                "email": email,
+                "password": "StudyPass@123",
+                "display_name": "Study Tester",
+                "captcha_token": captcha_token,
+                "captcha_code": "STD01",
+            },
+        )
+        assert reg_res.status_code == 201, reg_res.text
+        login = reg_res.json()
         headers = {"Authorization": f"Bearer {login['access_token']}"}
         user_id = login["user"]["id"]
 
@@ -334,19 +406,37 @@ async def test_study_queue_uses_deck_config_and_does_not_loop():
             db.add(Deck(id=deck_id, user_id=user_id, name="Test Deck"))
             nt = Notetype(id=nt_id, user_id=user_id, name="Basic", css=".card{}")
             nt.fields = [NotetypeField(name="Front", ord=0), NotetypeField(name="Back", ord=1)]
-            nt.templates = [NotetypeTemplate(name="Card 1", ord=0, qfmt="{{Front}}",
-                                             afmt="{{FrontSide}}<hr id=answer>{{Back}}")]
+            nt.templates = [
+                NotetypeTemplate(
+                    name="Card 1",
+                    ord=0,
+                    qfmt="{{Front}}",
+                    afmt="{{FrontSide}}<hr id=answer>{{Back}}",
+                )
+            ]
             db.add(nt)
             await db.flush()
             for i in range(3):
                 nid = base_id + 10 + i
-                db.add(Note(id=nid, user_id=user_id, notetype_id=nt_id, guid=f"g{nid}", fields=[f"Q{i}", f"A{i}"], tags=[]))
+                db.add(
+                    Note(
+                        id=nid,
+                        user_id=user_id,
+                        notetype_id=nt_id,
+                        guid=f"g{nid}",
+                        fields=[f"Q{i}", f"A{i}"],
+                        tags=[],
+                    )
+                )
                 db.add(Card(id=nid, user_id=user_id, note_id=nid, deck_id=deck_id, due=i))
             await db.commit()
 
         # Deck options: 1 new card per day, switch to FSRS
-        res = await client.put(f"/api/v1/decks/{deck_id}/config", headers=headers,
-                               json={"new_per_day": 1, "fsrs_enabled": True})
+        res = await client.put(
+            f"/api/v1/decks/{deck_id}/config",
+            headers=headers,
+            json={"new_per_day": 1, "fsrs_enabled": True},
+        )
         assert res.status_code == 200, res.text
         assert res.json()["fsrs_enabled"] is True
         assert (await client.get(f"/api/v1/decks/{deck_id}/config", headers=headers)).json()["new_per_day"] == 1
@@ -360,8 +450,11 @@ async def test_study_queue_uses_deck_config_and_does_not_loop():
 
         # Again 3x on the same new card: must count as ONE new card, and must never be due "now"
         for _ in range(3):
-            ans = await client.post("/api/v1/study/answer", headers=headers,
-                                    json={"card_id": card["id"], "rating": 1})
+            ans = await client.post(
+                "/api/v1/study/answer",
+                headers=headers,
+                json={"card_id": card["id"], "rating": 1},
+            )
             assert ans.status_code == 200
             q = (await client.get("/api/v1/study/queue", params={"deck_id": deck_id}, headers=headers)).json()
             # Only the learning card remains (new quota used up) -> served via learn-ahead, not looping

@@ -3,32 +3,35 @@
     <!-- Header -->
     <div>
       <h1 class="text-2xl font-extrabold text-on-surface tracking-tight">Account Profile & Settings</h1>
-      <p class="text-xs text-on-surface-variant">Manage your account information, SRS scheduler preferences, and multi-tenant test accounts.</p>
+      <p class="text-xs text-on-surface-variant">
+        Manage your account details, daily study target, and password security.
+      </p>
     </div>
 
-    <!-- User Profile Card -->
+    <!-- User Profile Overview Card -->
     <div class="bg-surface-container-lowest rounded-2xl p-6 border border-outline-variant/20 shadow-sm flex flex-col sm:flex-row items-center sm:items-start gap-6">
       <!-- Avatar with Ring -->
       <div class="relative group">
         <img
           :src="authStore.user?.avatar_url || selectedAvatar"
-          alt="Avatar"
+          alt="User Avatar"
           class="w-24 h-24 rounded-full object-cover ring-4 ring-primary/20 shadow-md"
         />
-        <div class="absolute inset-0 bg-black/40 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer">
-          <span class="material-symbols-outlined text-white text-xl">photo_camera</span>
-        </div>
       </div>
 
       <!-- Info & Stats -->
       <div class="flex-1 flex flex-col items-center sm:items-start gap-2 text-center sm:text-left">
-        <div class="flex items-center gap-3">
+        <div class="flex items-center gap-3 flex-wrap justify-center sm:justify-start">
           <h2 class="text-xl font-bold text-on-surface">{{ authStore.user?.display_name || 'Scholar' }}</h2>
           <span class="px-2.5 py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed text-[11px] font-bold uppercase tracking-wider">
             {{ authStore.user?.role || 'User' }}
           </span>
         </div>
-        <p class="text-xs text-outline font-mono">{{ authStore.user?.email }}</p>
+        <div class="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 text-xs text-outline font-mono">
+          <span v-if="authStore.user?.username">@{{ authStore.user.username }}</span>
+          <span v-if="authStore.user?.username" class="hidden sm:inline">•</span>
+          <span>{{ authStore.user?.email }}</span>
+        </div>
 
         <!-- Mini Stats -->
         <div class="flex items-center gap-4 mt-3">
@@ -46,42 +49,89 @@
     </div>
 
     <!-- Edit Profile Information Section -->
-    <div class="bg-surface-container-lowest rounded-2xl p-6 border border-outline-variant/20 shadow-sm flex flex-col gap-6">
+    <form
+      @submit.prevent="saveProfile"
+      class="bg-surface-container-lowest rounded-2xl p-6 border border-outline-variant/20 shadow-sm flex flex-col gap-6"
+    >
       <h3 class="font-bold text-base text-on-surface">Edit Profile</h3>
 
-      <!-- Display Name Input -->
-      <div class="flex flex-col gap-1.5">
-        <label class="text-xs font-bold text-on-surface-variant">Display Name</label>
-        <input
-          v-model="displayName"
-          type="text"
-          class="px-3.5 py-2.5 rounded-xl bg-surface-container-low border border-outline-variant/30 text-xs text-on-surface outline-none focus:border-primary max-w-md"
-          placeholder="Enter your display name"
-        />
+      <!-- Profile Status Alert -->
+      <div
+        v-if="profileFeedback"
+        role="alert"
+        class="p-3 rounded-xl text-xs font-medium flex items-start gap-2 border"
+        :class="
+          profileFeedback.type === 'success'
+            ? 'bg-secondary-container/60 border-secondary/30 text-on-secondary-container'
+            : 'bg-error-container/80 border-error/30 text-on-error-container'
+        "
+      >
+        <span class="material-symbols-outlined text-base shrink-0 mt-0.5">
+          {{ profileFeedback.type === 'success' ? 'check_circle' : 'error' }}
+        </span>
+        <span>{{ profileFeedback.message }}</span>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <!-- Username Input -->
+        <div class="flex flex-col gap-1.5">
+          <label for="profile-username" class="text-xs font-bold text-on-surface-variant">Username</label>
+          <input
+            id="profile-username"
+            v-model.trim="username"
+            type="text"
+            minlength="3"
+            maxlength="50"
+            class="px-3.5 py-2.5 rounded-xl bg-surface-container-low border border-outline-variant/30 text-xs text-on-surface outline-none focus:border-primary"
+            placeholder="e.g. scholar_alex"
+          />
+          <span class="text-[11px] text-outline">
+            3-50 characters (letters, numbers, underscores, dots, or hyphens).
+          </span>
+        </div>
+
+        <!-- Display Name Input -->
+        <div class="flex flex-col gap-1.5">
+          <label for="profile-display-name" class="text-xs font-bold text-on-surface-variant">Display Name</label>
+          <input
+            id="profile-display-name"
+            v-model.trim="displayName"
+            type="text"
+            required
+            maxlength="255"
+            class="px-3.5 py-2.5 rounded-xl bg-surface-container-low border border-outline-variant/30 text-xs text-on-surface outline-none focus:border-primary"
+            placeholder="Enter your display name"
+          />
+        </div>
       </div>
 
       <!-- Avatar Presets Gallery -->
       <div class="flex flex-col gap-2">
         <label class="text-xs font-bold text-on-surface-variant">Choose Avatar Preset</label>
         <div class="flex items-center gap-3 flex-wrap">
-          <div
+          <button
             v-for="(url, idx) in avatarPresets"
             :key="idx"
+            type="button"
             @click="selectedAvatar = url"
             class="w-12 h-12 rounded-full overflow-hidden cursor-pointer ring-2 transition-all"
             :class="selectedAvatar === url ? 'ring-primary scale-105' : 'ring-transparent hover:ring-outline'"
           >
-            <img :src="url" alt="Preset" class="w-full h-full object-cover" />
-          </div>
+            <img :src="url" alt="Avatar Preset" class="w-full h-full object-cover" />
+          </button>
         </div>
       </div>
 
       <!-- Custom Avatar URL -->
       <div class="flex flex-col gap-1.5">
-        <label class="text-xs font-bold text-on-surface-variant">Or Custom Avatar Image URL</label>
+        <label for="profile-avatar-url" class="text-xs font-bold text-on-surface-variant">
+          Or Custom Avatar Image URL
+        </label>
         <input
-          v-model="selectedAvatar"
+          id="profile-avatar-url"
+          v-model.trim="selectedAvatar"
           type="text"
+          maxlength="1024"
           class="px-3.5 py-2.5 rounded-xl bg-surface-container-low border border-outline-variant/30 text-xs text-on-surface outline-none focus:border-primary max-w-lg"
           placeholder="https://..."
         />
@@ -90,22 +140,27 @@
       <!-- Study Preferences -->
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-surface-container-high/40">
         <div class="flex flex-col gap-1.5">
-          <label class="text-xs font-bold text-on-surface-variant">Daily Review Target</label>
+          <label for="profile-daily-goal" class="text-xs font-bold text-on-surface-variant">Daily Review Target</label>
           <select
-            v-model="dailyGoal"
-            class="px-3.5 py-2.5 rounded-xl bg-surface-container-low border border-outline-variant/30 text-xs text-on-surface outline-none"
+            id="profile-daily-goal"
+            v-model.number="dailyGoal"
+            class="px-3.5 py-2.5 rounded-xl bg-surface-container-low border border-outline-variant/30 text-xs text-on-surface outline-none focus:border-primary"
           >
             <option :value="20">20 cards / day (Light)</option>
             <option :value="50">50 cards / day (Standard)</option>
             <option :value="100">100 cards / day (Intensive)</option>
+            <option :value="200">200 cards / day (Mastery)</option>
           </select>
         </div>
 
         <div class="flex flex-col gap-1.5">
-          <label class="text-xs font-bold text-on-surface-variant">Preferred SRS Scheduler</label>
+          <label for="profile-scheduler" class="text-xs font-bold text-on-surface-variant">
+            Preferred SRS Scheduler
+          </label>
           <select
+            id="profile-scheduler"
             v-model="preferredScheduler"
-            class="px-3.5 py-2.5 rounded-xl bg-surface-container-low border border-outline-variant/30 text-xs text-on-surface outline-none"
+            class="px-3.5 py-2.5 rounded-xl bg-surface-container-low border border-outline-variant/30 text-xs text-on-surface outline-none focus:border-primary"
           >
             <option value="fsrs">FSRS v4.5 (Modern Machine Learning)</option>
             <option value="sm2">Anki SM-2 (Classic Spaced Repetition)</option>
@@ -113,104 +168,123 @@
         </div>
       </div>
 
-      <!-- Save Button -->
+      <!-- Save Profile Button -->
       <div class="flex justify-end pt-2">
         <button
-          @click="saveProfile"
-          :disabled="isSaving"
+          type="submit"
+          :disabled="isSavingProfile"
           class="px-6 py-2.5 rounded-xl bg-primary text-on-primary text-xs font-bold shadow-[0_3px_0_0_#1a0f91] active:translate-y-[2px] active:shadow-none hover:bg-primary-container transition-all disabled:opacity-50"
         >
-          <span>{{ isSaving ? 'Saving...' : 'Save Profile Changes' }}</span>
+          <span>{{ isSavingProfile ? 'Saving...' : 'Save Profile Changes' }}</span>
         </button>
       </div>
-    </div>
+    </form>
 
-    <!-- Multi-Account Dev Switcher (Multi-Tenant Testing) -->
-    <div class="bg-surface-container-lowest rounded-2xl p-6 border border-outline-variant/20 shadow-sm flex flex-col gap-4">
-      <div class="flex items-center justify-between">
+    <!-- Change Password & Security Section -->
+    <form
+      @submit.prevent="handleChangePassword"
+      class="bg-surface-container-lowest rounded-2xl p-6 border border-outline-variant/20 shadow-sm flex flex-col gap-5"
+    >
+      <div class="flex items-center justify-between flex-wrap gap-2">
         <div class="flex items-center gap-2">
-          <span class="material-symbols-outlined text-secondary text-xl">switch_account</span>
-          <h3 class="font-bold text-base text-on-surface">Multi-Tenant Account Switcher (Dev Mode)</h3>
+          <span class="material-symbols-outlined text-primary text-xl">lock_reset</span>
+          <h3 class="font-bold text-base text-on-surface">Change Password & Security</h3>
         </div>
-        <span class="text-[10px] bg-secondary-fixed text-on-secondary-fixed font-bold px-2.5 py-0.5 rounded-full uppercase">
-          Dev Active
-        </span>
-      </div>
-
-      <p class="text-xs text-on-surface-variant leading-relaxed">
-        Test multi-tenant isolation by switching instantly between different user accounts. Each user has their own private decks, card SRS states, and review history.
-      </p>
-
-      <!-- Account Switch List -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        <div
-          v-for="u in devUsers"
-          :key="u.id"
-          @click="switchAccount(u.email, u.display_name)"
-          class="p-3.5 rounded-xl border border-outline-variant/30 hover:border-primary transition-all cursor-pointer flex items-center justify-between"
-          :class="u.id === authStore.user?.id ? 'bg-primary-fixed/20 border-primary' : 'bg-surface-container-low hover:bg-surface-container'"
-        >
-          <div class="flex items-center gap-2.5 min-w-0">
-            <img :src="u.avatar_url || avatarPresets[0]" alt="Avt" class="w-8 h-8 rounded-full object-cover shrink-0" />
-            <div class="flex flex-col min-w-0">
-              <span class="font-bold text-xs text-on-surface truncate">{{ u.display_name }}</span>
-              <span class="text-[10px] text-outline truncate">{{ u.email }}</span>
-            </div>
-          </div>
-
-          <span v-if="u.id === authStore.user?.id" class="text-[10px] text-primary font-bold px-2 py-0.5 bg-primary-fixed rounded shrink-0">
-            Current
-          </span>
-          <span v-else class="material-symbols-outlined text-outline text-base">login</span>
-        </div>
-      </div>
-
-      <!-- Create New Mock Account -->
-      <div class="mt-2 pt-4 border-t border-surface-container-high/40 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-        <input
-          v-model="newMockEmail"
-          type="email"
-          placeholder="New user email (e.g. user2@example.com)"
-          class="flex-1 px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/30 text-xs text-on-surface outline-none"
-        />
-        <input
-          v-model="newMockName"
-          type="text"
-          placeholder="Display Name"
-          class="flex-1 px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/30 text-xs text-on-surface outline-none"
-        />
         <button
-          @click="createAndSwitchUser"
-          class="px-4 py-2 rounded-xl bg-surface-container-high text-on-surface font-bold text-xs hover:bg-surface-container-highest transition-colors shrink-0"
+          type="button"
+          @click="handleLogout"
+          class="px-3.5 py-1.5 rounded-xl border border-error/40 text-error hover:bg-error-container/40 text-xs font-bold flex items-center gap-1.5 transition-colors"
         >
-          Create & Switch
+          <span class="material-symbols-outlined text-base">logout</span>
+          <span>Sign Out</span>
         </button>
       </div>
-    </div>
+
+      <!-- Password Status Alert -->
+      <div
+        v-if="passwordFeedback"
+        role="alert"
+        class="p-3 rounded-xl text-xs font-medium flex items-start gap-2 border"
+        :class="
+          passwordFeedback.type === 'success'
+            ? 'bg-secondary-container/60 border-secondary/30 text-on-secondary-container'
+            : 'bg-error-container/80 border-error/30 text-on-error-container'
+        "
+      >
+        <span class="material-symbols-outlined text-base shrink-0 mt-0.5">
+          {{ passwordFeedback.type === 'success' ? 'check_circle' : 'error' }}
+        </span>
+        <span>{{ passwordFeedback.message }}</span>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div class="flex flex-col gap-1.5">
+          <label for="current-password" class="text-xs font-bold text-on-surface-variant">Current Password</label>
+          <input
+            id="current-password"
+            v-model="currentPassword"
+            type="password"
+            autocomplete="current-password"
+            required
+            placeholder="Enter current password"
+            class="px-3.5 py-2.5 rounded-xl bg-surface-container-low border border-outline-variant/30 text-xs text-on-surface outline-none focus:border-primary"
+          />
+        </div>
+
+        <div class="flex flex-col gap-1.5">
+          <label for="new-password" class="text-xs font-bold text-on-surface-variant">New Password</label>
+          <input
+            id="new-password"
+            v-model="newPassword"
+            type="password"
+            autocomplete="new-password"
+            required
+            minlength="6"
+            maxlength="128"
+            placeholder="At least 6 characters"
+            class="px-3.5 py-2.5 rounded-xl bg-surface-container-low border border-outline-variant/30 text-xs text-on-surface outline-none focus:border-primary"
+          />
+        </div>
+
+        <div class="flex flex-col gap-1.5">
+          <label for="confirm-new-password" class="text-xs font-bold text-on-surface-variant">Confirm New Password</label>
+          <input
+            id="confirm-new-password"
+            v-model="confirmNewPassword"
+            type="password"
+            autocomplete="new-password"
+            required
+            placeholder="Re-enter new password"
+            class="px-3.5 py-2.5 rounded-xl bg-surface-container-low border border-outline-variant/30 text-xs text-on-surface outline-none focus:border-primary"
+          />
+        </div>
+      </div>
+
+      <div class="flex justify-end pt-1">
+        <button
+          type="submit"
+          :disabled="isChangingPassword"
+          class="px-6 py-2.5 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-xs font-bold transition-colors disabled:opacity-50"
+        >
+          <span>{{ isChangingPassword ? 'Updating Password...' : 'Update Password' }}</span>
+        </button>
+      </div>
+    </form>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import axios from 'axios';
+import { ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
-import { useDeckStore } from '../stores/deck';
-import api from '../api/client';
-import type { DevUser } from '../types';
 
-const router = useRouter();
-const authStore = useAuthStore();
-const deckStore = useDeckStore();
+interface FeedbackBanner {
+  type: 'success' | 'error';
+  message: string;
+}
 
-const displayName = ref(authStore.user?.display_name || '');
-const selectedAvatar = ref(authStore.user?.avatar_url || '');
-const dailyGoal = ref(authStore.user?.daily_goal || 50);
-const preferredScheduler = ref('fsrs');
-const isSaving = ref(false);
-
-const devUsers = ref<DevUser[]>([]);
-const newMockEmail = ref('');
-const newMockName = ref('');
+const USERNAME_REGEX = /^[a-zA-Z0-9_.-]+$/;
 
 const avatarPresets = [
   'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
@@ -220,64 +294,136 @@ const avatarPresets = [
   'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=150',
 ];
 
-onMounted(async () => {
-  if (authStore.user) {
-    displayName.value = authStore.user.display_name;
-    selectedAvatar.value = authStore.user.avatar_url || avatarPresets[0];
-    dailyGoal.value = authStore.user.daily_goal || 50;
-  }
-  await fetchDevUsers();
-});
+const router = useRouter();
+const authStore = useAuthStore();
 
-async function fetchDevUsers() {
-  try {
-    const res = await api.get('/auth/dev-users');
-    devUsers.value = res.data;
-  } catch (err) {
-    console.warn('Dev users not available:', err);
+const username = ref('');
+const displayName = ref('');
+const selectedAvatar = ref(avatarPresets[0]);
+const dailyGoal = ref(50);
+const preferredScheduler = ref('fsrs');
+
+const isSavingProfile = ref(false);
+const profileFeedback = ref<FeedbackBanner | null>(null);
+
+const currentPassword = ref('');
+const newPassword = ref('');
+const confirmNewPassword = ref('');
+const isChangingPassword = ref(false);
+const passwordFeedback = ref<FeedbackBanner | null>(null);
+
+watch(
+  () => authStore.user,
+  (u) => {
+    if (u) {
+      username.value = u.username || '';
+      displayName.value = u.display_name || '';
+      selectedAvatar.value = u.avatar_url || avatarPresets[0];
+      dailyGoal.value = u.daily_goal || 50;
+    }
+  },
+  { immediate: true }
+);
+
+function extractApiError(err: unknown, fallback: string): string {
+  if (axios.isAxiosError(err)) {
+    const detail = err.response?.data?.detail;
+    if (typeof detail === 'string' && detail.trim()) {
+      return detail;
+    }
+    if (Array.isArray(detail) && detail.length > 0) {
+      return detail.map((item: { msg?: string }) => item.msg || fallback).join(', ');
+    }
   }
+  return fallback;
 }
 
-async function saveProfile() {
-  isSaving.value = true;
-  try {
-    const res = await api.put('/auth/me', {
-      display_name: displayName.value,
-      avatar_url: selectedAvatar.value,
-      daily_goal: Number(dailyGoal.value),
-    });
-    authStore.user = res.data;
-    dailyGoal.value = res.data.daily_goal || 50;
-    alert('Profile updated successfully!');
-  } catch (err: any) {
-    alert(err.response?.data?.detail || 'Failed to update profile.');
-  } finally {
-    isSaving.value = false;
-  }
-}
+async function saveProfile(): Promise<void> {
+  profileFeedback.value = null;
 
-async function switchAccount(email: string, name: string) {
-  try {
-    await authStore.loginWithDev(email, name);
-    await deckStore.fetchDecks();
-    displayName.value = authStore.user?.display_name || '';
-    selectedAvatar.value = authStore.user?.avatar_url || avatarPresets[0];
-    dailyGoal.value = authStore.user?.daily_goal || 50;
-    alert(`Switched to account: ${email}`);
-    router.push('/dashboard');
-  } catch (err) {
-    alert('Failed to switch account.');
-  }
-}
-
-async function createAndSwitchUser() {
-  if (!newMockEmail.value.trim()) {
-    alert('Please enter an email.');
+  if (username.value && (username.value.length < 3 || !USERNAME_REGEX.test(username.value))) {
+    profileFeedback.value = {
+      type: 'error',
+      message: 'Username must be 3-50 characters and contain only letters, numbers, underscores, dots, or hyphens.',
+    };
     return;
   }
-  const name = newMockName.value.trim() || 'Scholar';
-  await switchAccount(newMockEmail.value.trim(), name);
-  newMockEmail.value = '';
-  newMockName.value = '';
+
+  if (!displayName.value) {
+    profileFeedback.value = {
+      type: 'error',
+      message: 'Display name cannot be empty.',
+    };
+    return;
+  }
+
+  isSavingProfile.value = true;
+  try {
+    const updated = await authStore.updateProfile({
+      username: username.value || undefined,
+      display_name: displayName.value,
+      avatar_url: selectedAvatar.value || undefined,
+      daily_goal: Number(dailyGoal.value),
+    });
+    dailyGoal.value = updated.daily_goal || 50;
+    profileFeedback.value = {
+      type: 'success',
+      message: 'Profile updated successfully.',
+    };
+  } catch (err) {
+    profileFeedback.value = {
+      type: 'error',
+      message: extractApiError(err, 'Failed to update profile.'),
+    };
+  } finally {
+    isSavingProfile.value = false;
+  }
+}
+
+async function handleChangePassword(): Promise<void> {
+  passwordFeedback.value = null;
+
+  if (newPassword.value.length < 6) {
+    passwordFeedback.value = {
+      type: 'error',
+      message: 'New password must be at least 6 characters long.',
+    };
+    return;
+  }
+
+  if (newPassword.value !== confirmNewPassword.value) {
+    passwordFeedback.value = {
+      type: 'error',
+      message: 'New password confirmation does not match.',
+    };
+    return;
+  }
+
+  isChangingPassword.value = true;
+  try {
+    const res = await authStore.changePassword({
+      current_password: currentPassword.value,
+      new_password: newPassword.value,
+    });
+    currentPassword.value = '';
+    newPassword.value = '';
+    confirmNewPassword.value = '';
+    passwordFeedback.value = {
+      type: 'success',
+      message: res.message || 'Password updated successfully.',
+    };
+  } catch (err) {
+    passwordFeedback.value = {
+      type: 'error',
+      message: extractApiError(err, 'Failed to update password.'),
+    };
+  } finally {
+    isChangingPassword.value = false;
+  }
+}
+
+function handleLogout(): void {
+  authStore.logout();
+  router.push('/login');
 }
 </script>
