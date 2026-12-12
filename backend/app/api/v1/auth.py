@@ -1,120 +1,133 @@
 """
-Authentication Endpoints: Google OAuth, Dev Mock Login, Token Refresh, Profile.
+Authentication Endpoints: Username/Password Registration, Login, Token Refresh, Profile.
 """
 
-from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
+from sqlalchemy import update
 
 from ...db.session import get_db
 from ...models.user import User
+from ...models.deck import Deck, DeckConfig
 from ...schemas.user import (
-    GoogleAuthRequest,
-    DevLoginRequest,
+    UserRegisterRequest,
+    UserLoginRequest,
+    UserChangePasswordRequest,
     TokenResponse,
     RefreshTokenRequest,
     UserResponse,
     UserUpdateRequest,
 )
 from ...core.security import (
+    hash_password,
+    verify_password,
     create_access_token,
     create_refresh_token,
     decode_token,
-    verify_google_token,
 )
 from ...core.deps import get_current_user
-from ...core.config import settings
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
+DEFAULT_AVATAR = "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150"
 
-@router.post("/google", response_model=TokenResponse)
-async def login_with_google(
-    req: GoogleAuthRequest,
+
+def _issue_tokens(user: User) -> TokenResponse:
+    token_data = {"sub": user.id, "username": user.username, "role": user.role}
+    return TokenResponse(
+        access_token=create_access_token(token_data),
+        refresh_token=create_refresh_token(token_data),
+        user=UserResponse.model_validate(user),
+    )
+
+
+@router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+async def register_account(
+    req: UserRegisterRequest,
     db: AsyncSession = Depends(get_db),
 ):
-    """Sign in or register using Google OAuth2 ID Token."""
-    google_data = verify_google_token(req.id_token)
-    if not google_data:
+    """Create a new user account with username and password."""
+    existing_user = (
+        await db.execute(select(User).where(User.username == req.username))
+    ).scalars().first()
+    if existing_user:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Tên tài khoản đã tồn tại. Vui lòng chọn tên khác.",
+        )
+
+    if req.email:
+        existing_email = (
+            await db.execute(select(User).where(User.email == req.email))
+        ).scalars().first()
+        if existing_email:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Email này đã được sử dụng cho một tài khoản khác.",
+            )
+
+    user = User(
+        username=req.username,
+        email=req.email,
+        password_hash=hash_password(req.password),
+        display_name=req.display_name.strip(),
+        avatar_url=DEFAULT_AVATAR,
+        role="user",
+        preferred_scheduler=req.preferred_scheduler,
+    )
+    db.add(user)
+    await db.flush()
+
+    default_cfg = DeckConfig(
+        user_id=user.id,
+        name="Mặc định",
+        fsrs_enabled=(req.preferred_scheduler == "fsrs"),
+    )
+    db.add(default_cfg)
+    await db.commit()
+    await db.refresh(user)
+
+    return _issue_tokens(user)
+
+
+@router.post("/login", response_model=TokenResponse)
+async def login_with_password(
+    req: UserLoginRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """Authenticate an existing user using username (or email) and password."""
+    identifier = req.username.strip().lower()
+    user = (
+        await db.execute(
+            select(User).where((User.username == identifier) | (User.email == identifier))
+        )
+    ).scalars().first()
+
+    if not user or not verify_password(req.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Tên tài khoản hoặc mật khẩu không chính xác.",
+        )
+
+    return _issue_tokens(user)
+
+
+@router.post("/change-password")
+async def change_password(
+    req: UserChangePasswordRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Update the authenticated user's password."""
+    if not verify_password(req.current_password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid Google OAuth credential token",
+            detail="Mật khẩu hiện tại không chính xác.",
         )
-
-    email = google_data["email"]
-    google_id = google_data["google_id"]
-
-    stmt = select(User).where((User.email == email) | (User.google_id == google_id))
-    result = await db.execute(stmt)
-    user = result.scalars().first()
-
-    if not user:
-        user = User(
-            email=email,
-            google_id=google_id,
-            display_name=google_data.get("name", "Scholar"),
-            avatar_url=google_data.get("picture", ""),
-            role="user",
-        )
-        db.add(user)
-        await db.commit()
-        await db.refresh(user)
-    else:
-        if not user.google_id:
-            user.google_id = google_id
-        if google_data.get("picture"):
-            user.avatar_url = google_data["picture"]
-        await db.commit()
-        await db.refresh(user)
-
-    token_data = {"sub": user.id, "email": user.email, "role": user.role}
-    access_token = create_access_token(token_data)
-    refresh_token = create_refresh_token(token_data)
-
-    return TokenResponse(
-        access_token=access_token,
-        refresh_token=refresh_token,
-        user=UserResponse.model_validate(user),
-    )
-
-
-@router.post("/dev-login", response_model=TokenResponse)
-async def login_dev(
-    req: DevLoginRequest,
-    db: AsyncSession = Depends(get_db),
-):
-    """Dev Mock login for local development without live Google OAuth credentials."""
-    if not settings.ENABLE_DEV_LOGIN:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Dev login is disabled in this environment",
-        )
-
-    stmt = select(User).where(User.email == req.email)
-    result = await db.execute(stmt)
-    user = result.scalars().first()
-
-    if not user:
-        user = User(
-            email=req.email,
-            display_name=req.display_name or "Scholar Alex",
-            avatar_url="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150",
-            role="user",
-        )
-        db.add(user)
-        await db.commit()
-        await db.refresh(user)
-
-    token_data = {"sub": user.id, "email": user.email, "role": user.role}
-    access_token = create_access_token(token_data)
-    refresh_token = create_refresh_token(token_data)
-
-    return TokenResponse(
-        access_token=access_token,
-        refresh_token=refresh_token,
-        user=UserResponse.model_validate(user),
-    )
+    user.password_hash = hash_password(req.new_password)
+    await db.commit()
+    return {"success": True, "message": "Đổi mật khẩu thành công."}
 
 
 @router.post("/refresh")
@@ -122,22 +135,20 @@ async def refresh_access_token(
     req: RefreshTokenRequest,
     db: AsyncSession = Depends(get_db),
 ):
-    """Generate new access token using a valid refresh token."""
+    """Generate a new access token using a valid refresh token."""
     payload = decode_token(req.refresh_token)
     if not payload or payload.get("type") != "refresh":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid refresh token",
+            detail="Refresh token không hợp lệ hoặc đã hết hạn.",
         )
 
     user_id = payload.get("sub")
-    stmt = select(User).where(User.id == user_id)
-    res = await db.execute(stmt)
-    user = res.scalars().first()
+    user = (await db.execute(select(User).where(User.id == user_id))).scalars().first()
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail="Không tìm thấy tài khoản.")
 
-    new_token = create_access_token({"sub": user.id, "email": user.email, "role": user.role})
+    new_token = create_access_token({"sub": user.id, "username": user.username, "role": user.role})
     return {"access_token": new_token, "token_type": "bearer"}
 
 
@@ -155,34 +166,68 @@ async def update_current_user_profile(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Update profile information for the authenticated user."""
+    """Update profile, daily goal, and SRS scheduler preferences for the authenticated user."""
     if req.display_name is not None and req.display_name.strip():
         user.display_name = req.display_name.strip()
+
+    if req.email is not None:
+        clean_email = req.email.strip().lower() or None
+        if clean_email and clean_email != user.email:
+            dup = (
+                await db.execute(
+                    select(User).where(User.email == clean_email, User.id != user.id)
+                )
+            ).scalars().first()
+            if dup:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Email này đã được sử dụng cho tài khoản khác.",
+                )
+        user.email = clean_email
+
     if req.avatar_url is not None:
         user.avatar_url = req.avatar_url
+
     if req.daily_goal is not None:
         if req.daily_goal < 1 or req.daily_goal > 500:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Daily goal must be between 1 and 500 cards.",
+                detail="Mục tiêu hàng ngày phải nằm trong khoảng từ 1 đến 500 thẻ.",
             )
         user.daily_goal = req.daily_goal
+
+    if req.preferred_scheduler is not None:
+        user.preferred_scheduler = req.preferred_scheduler
+        if req.apply_scheduler_to_all_decks:
+            fsrs_flag = req.preferred_scheduler == "fsrs"
+            await db.execute(
+                update(DeckConfig)
+                .where(DeckConfig.user_id == user.id)
+                .values(fsrs_enabled=fsrs_flag)
+            )
+            # Ensure decks without a dedicated config get a synced default preset
+            unconfigured_decks = (
+                await db.execute(
+                    select(Deck).where(Deck.user_id == user.id, Deck.config_id.is_(None))
+                )
+            ).scalars().all()
+            if unconfigured_decks:
+                default_cfg = (
+                    await db.execute(
+                        select(DeckConfig).where(DeckConfig.user_id == user.id).limit(1)
+                    )
+                ).scalars().first()
+                if not default_cfg:
+                    default_cfg = DeckConfig(
+                        user_id=user.id,
+                        name="Mặc định",
+                        fsrs_enabled=fsrs_flag,
+                    )
+                    db.add(default_cfg)
+                    await db.flush()
+                for d in unconfigured_decks:
+                    d.config_id = default_cfg.id
+
     await db.commit()
     await db.refresh(user)
     return UserResponse.model_validate(user)
-
-
-@router.get("/dev-users", response_model=List[UserResponse])
-async def list_dev_users(
-    db: AsyncSession = Depends(get_db),
-):
-    """List sample users for quick multi-account switching when DEV mode is active."""
-    if not settings.ENABLE_DEV_LOGIN:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Dev mode is disabled in production",
-        )
-    stmt = select(User).limit(10)
-    res = await db.execute(stmt)
-    users = res.scalars().all()
-    return [UserResponse.model_validate(u) for u in users]

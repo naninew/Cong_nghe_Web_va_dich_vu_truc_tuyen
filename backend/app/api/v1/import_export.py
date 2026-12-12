@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, UploadFile, File, BackgroundTasks, HTTPE
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
+from sqlalchemy.orm import selectinload
 
 from ...db.session import get_db, AsyncSessionLocal
 from ...models.user import User
@@ -74,10 +75,10 @@ async def get_import_status(
     job_id: str,
     user: User = Depends(get_current_user),
 ):
-    """Poll import job progress status."""
-    status_info = ImportService.get_job_status(job_id)
+    """Poll import job progress status (scoped to owner)."""
+    status_info = ImportService.get_job_status(job_id, user_id=user.id)
     if not status_info:
-        raise HTTPException(status_code=404, detail="Job ID not found")
+        raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình import.")
     return ImportJobStatusResponse(**status_info)
 
 
@@ -105,9 +106,13 @@ async def export_deck_apkg(
     notes_res = await db.execute(notes_stmt)
     notes = notes_res.scalars().all()
 
-    # 3. Fetch Notetypes
+    # 3. Fetch Notetypes (eager-load fields and templates for async safety)
     notetype_ids = list(set(n.notetype_id for n in notes))
-    nt_stmt = select(Notetype).where(Notetype.id.in_(notetype_ids))
+    nt_stmt = (
+        select(Notetype)
+        .options(selectinload(Notetype.fields), selectinload(Notetype.templates))
+        .where(Notetype.id.in_(notetype_ids))
+    )
     nt_res = await db.execute(nt_stmt)
     notetypes = nt_res.scalars().all()
 

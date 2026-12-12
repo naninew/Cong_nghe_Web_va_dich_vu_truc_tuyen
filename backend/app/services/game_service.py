@@ -1,7 +1,8 @@
 """
 Quiz Game Engine Service.
-Generates 4-option quiz questions, distractor selection, scoring, combo streaks,
-and bi-directional SRS synchronization with multiple game modes and question directions.
+Generates 4-option quiz questions (supporting both native MCQ decks like GPLX
+and dynamic distractor selection for flashcard decks), calculates weighted XP,
+combo streaks, and bi-directional SRS synchronization. Audio is disabled system-wide.
 """
 
 import re
@@ -15,6 +16,7 @@ from sqlalchemy.future import select
 from sqlalchemy.orm import selectinload
 from sqlalchemy import and_, func
 
+from ..core.config import settings
 from ..models.user import User
 from ..models.card import Card, Note
 from ..models.notetype import Notetype, NotetypeField
@@ -22,12 +24,11 @@ from ..models.game import GameSession, GameSessionAnswer
 from ..schemas.study import (
     QuizOption,
     QuizQuestion,
-    StartGameRequest,
     StartGameResponse,
     SubmitGameAnswerResponse,
     FinishGameResponse,
 )
-from .study_service import StudyService
+from .study_service import StudyService, _detect_mcq_fields, _extract_image_url
 from .deck_service import DeckService
 from ..anki_core.models import Rating
 
@@ -36,30 +37,26 @@ active_quiz_cache: Dict[str, Dict[str, Any]] = {}
 
 
 def _clean_text(text: Optional[str]) -> str:
-    """Strip HTML tags and clean whitespace for clean button labels and prompts."""
+    """Strip HTML tags, sound markers, and normalize whitespace."""
     if not text:
         return ""
-    # Strip sound tags
-    s = re.sub(r"\[sound:.*?\]", "", text)
-    # Convert <br>, <p>, <div> to space
+    s = re.sub(r"\[sound:[^\]]*\]", "", text, flags=re.IGNORECASE)
     s = re.sub(r"<br\s*/?>", " ", s, flags=re.IGNORECASE)
     s = re.sub(r"</?(?:p|div|li)[^>]*>", " ", s, flags=re.IGNORECASE)
-    # Strip all remaining html tags
     s = re.sub(r"<[^>]+>", "", s)
-    # Unescape HTML entities
     s = html_lib.unescape(s)
-    # Collapse whitespace
     s = re.sub(r"\s+", " ", s).strip()
     return s
 
 
 def _extract_card_info(
     card: Card,
+    user_id: str,
     question_field: Optional[str] = None,
     answer_field: Optional[str] = None,
     hint_field: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Dynamically resolve Question, Answer, Hint and Audio from card note fields."""
+    """Dynamically resolve Question, Answer, Hint, Image, or Native MCQ options."""
     note = card.note
     fields = note.fields if note else []
     fields_by_name: Dict[str, str] = {}
@@ -70,15 +67,28 @@ def _extract_card_info(
             fields_by_name[fld.name] = val
             fields_by_name[fld.name.lower()] = val
 
-    # Search for audio
-    audio_file = None
-    for fld_val in fields:
-        match = re.search(r"\[sound:(.*?)\]", fld_val)
-        if match:
-            audio_file = match.group(1)
-            break
+    image_url = _extract_image_url(fields, user_id, settings.MEDIA_DIR)
 
-    # Determine Question (Prompt)
+    # Check native MCQ only when user didn't pick custom fields
+    if not question_field and not answer_field:
+        mcq = _detect_mcq_fields(fields_by_name)
+        if mcq:
+            correct_opt = next(
+                (o for o in mcq["options"] if o.key == mcq["correct_key"]),
+                mcq["options"][0],
+            )
+            prompt = f"{mcq['title_prefix']}: {mcq['question']}" if mcq["title_prefix"] else mcq["question"]
+            return {
+                "is_native_mcq": True,
+                "question": prompt,
+                "answer": correct_opt.label,
+                "hint": mcq["explanation"],
+                "image_url": image_url,
+                "mcq_options": mcq["options"],
+                "mcq_correct_key": mcq["correct_key"],
+            }
+
+    # Dynamic standard card extraction
     q_val = None
     if question_field and question_field in fields_by_name:
         q_val = fields_by_name[question_field]
@@ -86,14 +96,13 @@ def _extract_card_info(
         q_val = fields_by_name[question_field.lower()]
 
     if not q_val:
-        for alias in ["front", "question", "kanji", "expression", "từ vựng", "word", "vocabulary", "item"]:
-            if alias in fields_by_name and fields_by_name[alias]:
+        for alias in ["front", "question", "câu hỏi", "kanji", "expression", "grammartitle", "từ vựng", "word", "vocabulary", "term", "item"]:
+            if fields_by_name.get(alias):
                 q_val = fields_by_name[alias]
                 break
     if not q_val and len(fields) > 0:
         q_val = fields[0]
 
-    # Determine Answer
     a_val = None
     if answer_field and answer_field in fields_by_name:
         a_val = fields_by_name[answer_field]
@@ -101,8 +110,8 @@ def _extract_card_info(
         a_val = fields_by_name[answer_field.lower()]
 
     if not a_val:
-        for alias in ["back", "meaning", "answer", "definition", "nghĩa", "ý nghĩa", "translation", "explanation"]:
-            if alias in fields_by_name and fields_by_name[alias]:
+        for alias in ["back", "meaning", "usage", "answer", "đáp án đúng", "definition", "nghĩa", "ý nghĩa", "translation", "explanation"]:
+            if fields_by_name.get(alias):
                 a_val = fields_by_name[alias]
                 break
     if not a_val and len(fields) > 2 and fields[2]:
@@ -110,7 +119,6 @@ def _extract_card_info(
     elif not a_val and len(fields) > 1 and fields[1]:
         a_val = fields[1]
 
-    # Determine Hint (Example / Reading)
     h_val = None
     if hint_field and hint_field in fields_by_name:
         h_val = fields_by_name[hint_field]
@@ -118,19 +126,83 @@ def _extract_card_info(
         h_val = fields_by_name[hint_field.lower()]
 
     if not h_val:
-        for alias in ["hint", "example", "examples", "reading", "furigana", "sentence", "câu ví dụ", "ví dụ", "notes", "gợi ý"]:
-            if alias in fields_by_name and fields_by_name[alias]:
+        for alias in ["hint", "example", "examples", "reading", "onkun", "furigana", "sentence", "câu ví dụ", "ví dụ", "notes", "gợi ý", "chương"]:
+            if fields_by_name.get(alias):
                 h_val = fields_by_name[alias]
                 break
     if not h_val and len(fields) > 1 and fields[1] != a_val and fields[1] != q_val:
         h_val = fields[1]
 
     return {
-        "question": _clean_text(q_val or f"Card {card.id}"),
-        "answer": _clean_text(a_val or "Correct"),
+        "is_native_mcq": False,
+        "question": _clean_text(q_val or f"Thẻ #{card.id}"),
+        "answer": _clean_text(a_val or "Đáp án"),
         "hint": _clean_text(h_val or ""),
-        "audio_file": audio_file,
+        "image_url": image_url,
+        "mcq_options": [],
+        "mcq_correct_key": None,
     }
+
+
+def compute_quiz_xp(
+    card_lapses: int,
+    card_factor: int,
+    card_queue: int,
+    response_time_ms: int,
+    combo: int,
+    mode: str,
+) -> tuple[int, int, str]:
+    """
+    Compute (points, xp_earned, breakdown_text) for a correct quiz answer.
+
+    XP uses explicit weights:
+    - Base: 10 XP
+    - Difficulty bonus: +8 for lapsed/hard cards (lapses > 0 or factor < 2200), +4 for learning/review, +0 for new
+    - Speed bonus: +5 (<3s), +3 (<6s), +1 (<10s)
+    - Mode multiplier: classic=1.0, lapsed_only=1.2, speed_blitz=1.25, survival=1.3
+    - Combo bonus: min(15, combo * 2)
+    """
+    speed_points = max(0, int((15000 - max(0, response_time_ms)) / 300))
+    points = 100 + speed_points
+
+    base_xp = 10
+    if card_lapses > 0 or (card_queue == 2 and card_factor < 2200):
+        diff_bonus = 8
+    elif card_queue in (1, 2, 3):
+        diff_bonus = 4
+    else:
+        diff_bonus = 0
+
+    if response_time_ms < 3000:
+        speed_xp = 5
+    elif response_time_ms < 6000:
+        speed_xp = 3
+    elif response_time_ms < 10000:
+        speed_xp = 1
+    else:
+        speed_xp = 0
+
+    mult_map = {
+        "classic": 1.0,
+        "lapsed_only": 1.2,
+        "speed_blitz": 1.25,
+        "survival": 1.3,
+    }
+    mult = mult_map.get(mode, 1.0)
+    combo_bonus = min(15, combo * 2)
+
+    xp_earned = round((base_xp + diff_bonus + speed_xp) * mult + combo_bonus)
+    parts = [f"Cơ bản {base_xp}"]
+    if diff_bonus:
+        parts.append(f"Độ khó +{diff_bonus}")
+    if speed_xp:
+        parts.append(f"Tốc độ +{speed_xp}")
+    if mult != 1.0:
+        parts.append(f"Hệ số chế độ ×{mult}")
+    if combo_bonus:
+        parts.append(f"Chuỗi +{combo_bonus}")
+    breakdown = " · ".join(parts)
+    return points, xp_earned, breakdown
 
 
 class GameService:
@@ -153,8 +225,7 @@ class GameService:
         else:
             nt_stmt = select(Notetype.id).where(Notetype.user_id == user_id)
 
-        nt_res = await db.execute(nt_stmt)
-        notetype_ids = [row[0] for row in nt_res.all()]
+        notetype_ids = [row[0] for row in (await db.execute(nt_stmt)).all()]
         if not notetype_ids:
             return []
 
@@ -163,10 +234,9 @@ class GameService:
             .where(NotetypeField.notetype_id.in_(notetype_ids))
             .order_by(NotetypeField.ord.asc(), NotetypeField.id.asc())
         )
-        fld_res = await db.execute(fld_stmt)
         seen = set()
         fields: List[str] = []
-        for (name,) in fld_res.all():
+        for (name,) in (await db.execute(fld_stmt)).all():
             if name and name not in seen:
                 seen.add(name)
                 fields.append(name)
@@ -186,22 +256,23 @@ class GameService:
         hint_field: Optional[str] = None,
     ) -> StartGameResponse:
         if direction == "custom":
-            selected_custom = [f.strip().lower() for f in [question_field, answer_field, hint_field] if f and f.strip()]
+            selected_custom = [
+                f.strip().lower() for f in [question_field, answer_field, hint_field] if f and f.strip()
+            ]
             if not question_field or not answer_field:
-                raise ValueError("Vui lòng chọn cả Trường Câu Hỏi và Trường Đáp Án.")
+                raise ValueError("Vui lòng chọn cả Trường câu hỏi và Trường đáp án.")
             if len(selected_custom) != len(set(selected_custom)):
-                raise ValueError("Các trường Câu Hỏi, Đáp Án và Gợi Ý không được trùng nhau.")
+                raise ValueError("Các trường Câu hỏi, Đáp án và Gợi ý không được trùng nhau.")
 
-        conditions = [Card.user_id == user_id]
+        conditions = [Card.user_id == user_id, Card.queue != -1]
 
         if deck_id:
             child_ids = await DeckService.get_deck_and_child_ids(db, user_id, deck_id)
             conditions.append(Card.deck_id.in_(child_ids))
 
         if mode == "lapsed_only":
-            conditions.append(Card.lapses > 0)
+            conditions.append(StudyService.weak_cards_condition(user_id))
 
-        # Fetch random candidate cards across the entire deck/scope
         sample_limit = max(200, total_questions * 4)
         stmt = (
             select(Card)
@@ -212,31 +283,49 @@ class GameService:
             .order_by(func.random())
             .limit(sample_limit)
         )
-        res = await db.execute(stmt)
-        cards = res.scalars().all()
+        cards = (await db.execute(stmt)).scalars().all()
 
-        if len(cards) < 4:
-            # Fallback across all user cards if deck or filter is too small
+        if len(cards) < 4 and mode == "lapsed_only":
+            # In weak-card mode, if user has fewer than 4 weak cards, allow 1-3 weak cards
+            # supplemented by distractor pool from the same deck/library
+            if len(cards) == 0:
+                raise ValueError("Bạn chưa có thẻ yếu nào trong phạm vi này để luyện tập.")
+        elif len(cards) < 4:
             all_stmt = (
                 select(Card)
                 .options(
                     selectinload(Card.note).selectinload(Note.notetype).selectinload(Notetype.fields),
                 )
-                .where(Card.user_id == user_id)
+                .where(Card.user_id == user_id, Card.queue != -1)
                 .order_by(func.random())
                 .limit(sample_limit)
             )
-            all_res = await db.execute(all_stmt)
-            cards = all_res.scalars().all()
+            cards = (await db.execute(all_stmt)).scalars().all()
 
-        if len(cards) < 4:
-            raise ValueError("Need at least 4 cards in your library to generate an interactive 4-option quiz.")
+        if len(cards) == 0:
+            raise ValueError("Không có thẻ nào trong bộ thẻ này để tạo Quiz.")
 
-        # Create GameSession record (encode srs_sync flag in game_type to persist without schema migration)
+        # Ensure distractor pool exists for non-native-MCQ cards
+        distractor_pool_cards = list(cards)
+        if len(distractor_pool_cards) < 4:
+            extra_stmt = (
+                select(Card)
+                .options(selectinload(Card.note).selectinload(Note.notetype).selectinload(Notetype.fields))
+                .where(Card.user_id == user_id, Card.queue != -1)
+                .order_by(func.random())
+                .limit(20)
+            )
+            extra_cards = (await db.execute(extra_stmt)).scalars().all()
+            seen_ids = {c.id for c in distractor_pool_cards}
+            for ec in extra_cards:
+                if ec.id not in seen_ids:
+                    distractor_pool_cards.append(ec)
+                    seen_ids.add(ec.id)
+
         srs_tag = "srs" if srs_sync else "nosrs"
         session = GameSession(
             user_id=user_id,
-            deck_id=deck_id or (cards[0].deck_id if cards else 1),
+            deck_id=deck_id or cards[0].deck_id,
             game_type=f"quiz-{mode}-{direction}-{srs_tag}",
             total_questions=min(total_questions, len(cards)),
             created_at=datetime.utcnow(),
@@ -244,66 +333,67 @@ class GameService:
         db.add(session)
         await db.commit()
 
-        # Select random sample of target cards
         chosen_cards = random.sample(cards, min(total_questions, len(cards)))
         questions: List[QuizQuestion] = []
         session_cache: Dict[int, Dict[str, Any]] = {}
 
-        # Pre-extract all card info for distractors
-        all_card_info: Dict[int, Dict[str, Any]] = {}
-        for c in cards:
-            all_card_info[c.id] = _extract_card_info(c, question_field, answer_field, hint_field)
+        all_card_info: Dict[int, Dict[str, Any]] = {
+            c.id: _extract_card_info(c, user_id, question_field, answer_field, hint_field)
+            for c in distractor_pool_cards
+        }
 
         for card in chosen_cards:
             info = all_card_info[card.id]
             q_text = info["question"]
             a_text = info["answer"]
             h_text = info["hint"]
-            audio_f = info["audio_file"]
+            img_url = info["image_url"]
 
-            if direction == "back_to_front":
-                prompt_text = a_text
-                correct_answer = q_text
-                context_hint = h_text
-                # Collect distractors from other questions
-                other_candidates = [
-                    ci["question"] for cid, ci in all_card_info.items()
-                    if cid != card.id and ci["question"] and ci["question"] != correct_answer
-                ]
-            elif direction == "audio_listening":
-                prompt_text = "Listen carefully to the audio"
-                correct_answer = a_text
-                context_hint = h_text or q_text
-                other_candidates = [
-                    ci["answer"] for cid, ci in all_card_info.items()
-                    if cid != card.id and ci["answer"] and ci["answer"] != correct_answer
-                ]
-            else:  # front_to_back
+            if info["is_native_mcq"] and direction != "custom":
                 prompt_text = q_text
-                correct_answer = a_text
+                quiz_options = info["mcq_options"]
+                correct_key = info["mcq_correct_key"]
+                correct_opt = next((o for o in quiz_options if o.key == correct_key), quiz_options[0])
+                correct_answer = correct_opt.label
                 context_hint = h_text
-                other_candidates = [
-                    ci["answer"] for cid, ci in all_card_info.items()
-                    if cid != card.id and ci["answer"] and ci["answer"] != correct_answer
-                ]
+                is_native_mcq = True
+            else:
+                is_native_mcq = False
+                if direction == "back_to_front":
+                    prompt_text = a_text
+                    correct_answer = q_text
+                    context_hint = h_text
+                    other_candidates = [
+                        ci["question"]
+                        for cid, ci in all_card_info.items()
+                        if cid != card.id and ci["question"] and ci["question"] != correct_answer
+                    ]
+                else:
+                    prompt_text = q_text
+                    correct_answer = a_text
+                    context_hint = h_text
+                    other_candidates = [
+                        ci["answer"]
+                        for cid, ci in all_card_info.items()
+                        if cid != card.id and ci["answer"] and ci["answer"] != correct_answer
+                    ]
 
-            # Deduplicate candidate distractors
-            unique_candidates = list(dict.fromkeys(other_candidates))
-            while len(unique_candidates) < 3:
-                unique_candidates.append(f"Option {len(unique_candidates) + 1}")
+                unique_candidates = list(dict.fromkeys(other_candidates))
+                while len(unique_candidates) < 3:
+                    unique_candidates.append(f"Lựa chọn {len(unique_candidates) + 1}")
 
-            distractors = random.sample(unique_candidates, 3)
-            all_opts = [correct_answer] + distractors
-            random.shuffle(all_opts)
+                distractors = random.sample(unique_candidates, 3)
+                all_opts = [correct_answer] + distractors
+                random.shuffle(all_opts)
 
-            keys = ["A", "B", "C", "D"]
-            correct_key = "A"
-            quiz_options: List[QuizOption] = []
-            for idx, opt_text in enumerate(all_opts):
-                k = keys[idx]
-                if opt_text == correct_answer:
-                    correct_key = k
-                quiz_options.append(QuizOption(key=k, label=opt_text))
+                keys = ["A", "B", "C", "D"]
+                correct_key = "A"
+                quiz_options = []
+                for idx, opt_text in enumerate(all_opts):
+                    k = keys[idx]
+                    if opt_text == correct_answer:
+                        correct_key = k
+                    quiz_options.append(QuizOption(key=k, label=opt_text))
 
             q_id = str(uuid.uuid4())
             questions.append(
@@ -312,9 +402,10 @@ class GameService:
                     card_id=card.id,
                     prompt=prompt_text,
                     context_hint=context_hint,
-                    audio_file=audio_f,
+                    image_url=img_url,
                     direction=direction,
                     options=quiz_options,
+                    is_native_mcq=is_native_mcq,
                 )
             )
 
@@ -326,9 +417,12 @@ class GameService:
                 "direction": direction,
                 "card_id": card.id,
                 "srs_sync": srs_sync,
+                "lapses": card.lapses or 0,
+                "factor": card.factor or 2500,
+                "queue": card.queue or 0,
+                "answered": False,
             }
 
-        # Cache session details for evaluation
         active_quiz_cache[session.id] = {
             "user_id": user_id,
             "srs_sync": srs_sync,
@@ -359,62 +453,81 @@ class GameService:
     ) -> SubmitGameAnswerResponse:
         session_data = active_quiz_cache.get(session_id)
         if not session_data:
-            raise ValueError("Quiz session not found or has expired.")
+            raise ValueError("Phiên chơi không tồn tại hoặc đã hết hạn.")
+        if session_data.get("user_id") != user.id:
+            raise ValueError("Bạn không có quyền truy cập phiên chơi này.")
 
         card_info = session_data["cards"].get(card_id)
         if not card_info:
-            raise ValueError(f"Card {card_id} not part of this quiz session.")
+            raise ValueError(f"Thẻ {card_id} không thuộc phiên chơi này.")
+        if card_info.get("answered"):
+            raise ValueError("Câu hỏi này đã được trả lời rồi.")
+        card_info["answered"] = True
 
         correct_key = card_info["correct_key"]
-        is_correct = (selected_key.upper() == correct_key)
+        is_correct = selected_key.upper() == correct_key
 
         points = 0
+        xp_gained = 0
         combo_xp = 0
+        breakdown = ""
         srs_updated = False
-        srs_grade = "None"
+        srs_grade = "Không đồng bộ"
 
         if is_correct:
             session_data["combo"] += 1
             session_data["correct_count"] += 1
             combo = session_data["combo"]
 
-            # Score: base 100 + speed bonus up to 50
-            speed_bonus = max(0, int((15000 - response_time_ms) / 300))
-            points = 100 + speed_bonus
-            combo_xp = min(50, combo * 5)
+            points, xp_gained, breakdown = compute_quiz_xp(
+                card_lapses=card_info["lapses"],
+                card_factor=card_info["factor"],
+                card_queue=card_info["queue"],
+                response_time_ms=response_time_ms,
+                combo=combo,
+                mode=session_data["mode"],
+            )
+            combo_xp = min(15, combo * 2)
             session_data["score"] += points
-            session_data["total_xp"] += (15 + combo_xp)
+            session_data["total_xp"] += xp_gained
 
-            # SRS sync: mark as GOOD
             if session_data["srs_sync"]:
-                await StudyService.submit_card_answer(
+                srs_res = await StudyService.submit_card_answer(
                     db=db,
                     user=user,
                     card_id=card_id,
                     rating_val=Rating.GOOD.value,
                     time_taken_ms=response_time_ms,
                 )
+                # Adjust user.xp so total gained equals xp_gained without double-counting StudyService's 15 XP
+                diff_xp = xp_gained - srs_res.xp_awarded
+                user.xp = max(0, user.xp + diff_xp)
                 srs_updated = True
-                srs_grade = "Good"
+                srs_grade = "Tốt"
+            else:
+                user.xp += xp_gained
 
-            explanation = f"Correct! {card_info['prompt']} ➔ {card_info['correct_answer']}."
+            explanation = f"Chính xác! {card_info['prompt']} ➔ {card_info['correct_answer']}."
         else:
             session_data["combo"] = 0
-            # SRS sync: mark as AGAIN (lapse)
             if session_data["srs_sync"]:
-                await StudyService.submit_card_answer(
+                srs_res = await StudyService.submit_card_answer(
                     db=db,
                     user=user,
                     card_id=card_id,
                     rating_val=Rating.AGAIN.value,
                     time_taken_ms=response_time_ms,
                 )
+                xp_gained = srs_res.xp_awarded
                 srs_updated = True
-                srs_grade = "Again"
+                srs_grade = "Quên"
+            else:
+                xp_gained = 0
 
-            explanation = f"Incorrect! The correct answer for '{card_info['prompt']}' is option {correct_key}: {card_info['correct_answer']}."
+            explanation = (
+                f"Chưa đúng! Đáp án đúng là phương án {correct_key}: {card_info['correct_answer']}."
+            )
 
-        # Record answer in DB
         ans_record = GameSessionAnswer(
             session_id=session_id,
             card_id=card_id,
@@ -429,9 +542,11 @@ class GameService:
             is_correct=is_correct,
             correct_key=correct_key,
             points_earned=points,
+            xp_gained=xp_gained,
             combo_xp=combo_xp,
             current_combo=session_data["combo"],
             explanation=explanation,
+            xp_breakdown=breakdown if is_correct else None,
             srs_updated=srs_updated,
             srs_grade=srs_grade,
         )
@@ -443,12 +558,11 @@ class GameService:
         user_id: Optional[str] = None,
     ) -> FinishGameResponse:
         stmt = select(GameSession).where(GameSession.id == session_id)
-        res = await db.execute(stmt)
-        session = res.scalars().first()
+        session = (await db.execute(stmt)).scalars().first()
         if not session:
-            raise ValueError("Session record not found.")
+            raise ValueError("Không tìm thấy phiên chơi.")
         if user_id and session.user_id != user_id:
-            raise PermissionError("You do not have permission to access this game session.")
+            raise PermissionError("Bạn không có quyền truy cập phiên chơi này.")
 
         session_data = active_quiz_cache.pop(session_id, None)
 
@@ -486,12 +600,11 @@ class GameService:
     ) -> FinishGameResponse:
         """Retrieve a completed quiz session result, verifying ownership."""
         stmt = select(GameSession).where(GameSession.id == session_id)
-        res = await db.execute(stmt)
-        session = res.scalars().first()
+        session = (await db.execute(stmt)).scalars().first()
         if not session:
-            raise ValueError("Session record not found.")
+            raise ValueError("Không tìm thấy phiên chơi.")
         if session.user_id != user_id:
-            raise PermissionError("You do not have permission to view this game session.")
+            raise PermissionError("Bạn không có quyền xem phiên chơi này.")
 
         total = session.total_questions if session.total_questions > 0 else 1
         accuracy = round((session.correct_count / total) * 100.0, 1)

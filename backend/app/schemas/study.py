@@ -7,6 +7,11 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 
+class QuizOption(BaseModel):
+    key: str  # "A", "B", "C", "D"
+    label: str
+
+
 # --- Card Schemas ---
 class CardRenderedView(BaseModel):
     front_html: str
@@ -23,6 +28,11 @@ class CleanCardView(BaseModel):
     image_url: Optional[str] = None
     level_tag: Optional[str] = ""
     notes: Optional[str] = ""
+    card_format: str = "standard"  # "standard" | "mcq"
+    mcq_options: List[QuizOption] = []
+    mcq_correct_key: Optional[str] = None
+    mcq_explanation: Optional[str] = ""
+    extra_fields: List[Dict[str, str]] = []
 
 
 class CardDetailResponse(BaseModel):
@@ -52,6 +62,8 @@ class CardDetailResponse(BaseModel):
 class StudyQueueResponse(BaseModel):
     card: Optional[CardDetailResponse] = None
     remaining_counts: Dict[str, int] = {"new": 0, "learning": 0, "due": 0}
+    raw_new_available: int = 0
+    filter_mode: str = "all"
 
 
 class CardAnswerRequest(BaseModel):
@@ -71,7 +83,7 @@ class CardAnswerResponse(BaseModel):
 
 class CustomIncreaseRequest(BaseModel):
     deck_id: Optional[int] = None
-    amount: int = 10
+    amount: int = Field(10, ge=1, le=500)
 
 
 class CustomIncreaseResponse(BaseModel):
@@ -81,30 +93,23 @@ class CustomIncreaseResponse(BaseModel):
 
 
 # --- Game Schemas ---
-class QuizOption(BaseModel):
-    key: str  # "A", "B", "C", "D"
-    label: str
-
-
 class QuizQuestion(BaseModel):
     question_id: str
     card_id: int
     prompt: str
     context_hint: Optional[str] = ""
-    audio_file: Optional[str] = None
+    image_url: Optional[str] = None
     direction: str = "front_to_back"
     options: List[QuizOption]
-    # correct key is kept on server for evaluation
+    is_native_mcq: bool = False
 
 
 class StartGameRequest(BaseModel):
     deck_id: Optional[int] = None
-    mode: str = "classic"  # "classic", "speed_blitz", "survival", "lapsed_only"
-    direction: str = "front_to_back"  # "front_to_back", "back_to_front", "audio_listening", "custom"
-    total_questions: int = 10
-    question_type: str = "vocab"
+    total_questions: int = Field(10, ge=1, le=50)
     srs_sync: bool = True
-    timer_seconds: int = 15
+    mode: str = Field("classic", pattern="^(classic|speed_blitz|survival|lapsed_only)$")
+    direction: str = Field("front_to_back", pattern="^(front_to_back|back_to_front|custom)$")
     question_field: Optional[str] = None
     answer_field: Optional[str] = None
     hint_field: Optional[str] = None
@@ -128,9 +133,11 @@ class SubmitGameAnswerResponse(BaseModel):
     is_correct: bool
     correct_key: str
     points_earned: int
-    combo_xp: int
+    xp_gained: int = 0
+    combo_xp: int = 0
     current_combo: int
     explanation: str
+    xp_breakdown: Optional[str] = None
     srs_updated: bool
     srs_grade: str
 
@@ -150,13 +157,13 @@ class FinishGameResponse(BaseModel):
     srs_sync: bool = True
 
 
-# --- Import/Export Schemas ---
+# --- Import Schemas ---
 class ImportJobStatusResponse(BaseModel):
     job_id: str
     status: str  # "processing", "completed", "failed"
     progress_percent: int
-    total_cards: int = 0
-    imported_cards: int = 0
-    imported_decks: int = 0
-    imported_notetypes: int = 0
+    total_cards: int
+    imported_cards: int
+    imported_decks: int
+    imported_notetypes: int
     error_message: Optional[str] = None

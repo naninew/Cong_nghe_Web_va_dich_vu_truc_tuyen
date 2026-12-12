@@ -1,18 +1,30 @@
 export interface User {
   id: string;
-  email: string;
+  username?: string | null;
+  email?: string | null;
   display_name: string;
   avatar_url?: string;
   role: string;
   xp: number;
   streak_days: number;
   daily_goal?: number;
+  preferred_scheduler?: 'fsrs' | 'sm2';
 }
 
 export interface DeckCounts {
   new: number;
   learning: number;
   due: number;
+}
+
+export interface DeckGoalSummary {
+  new_per_day: number;
+  reviews_per_day: number;
+  new_done_today: number;
+  review_done_today: number;
+  extra_new_today: number;
+  fsrs_enabled: boolean;
+  is_custom_config: boolean;
 }
 
 export interface DeckTree {
@@ -22,13 +34,37 @@ export interface DeckTree {
   is_collapsed: boolean;
   total_cards: number;
   counts: DeckCounts;
+  raw_counts?: DeckCounts;
+  daily_goal?: DeckGoalSummary;
   children: DeckTree[];
+}
+
+export interface DeckConfig {
+  id?: number | null;
+  name: string;
+  new_per_day: number;
+  reviews_per_day: number;
+  learning_steps: number[];
+  relearning_steps: number[];
+  graduating_interval: number;
+  easy_interval: number;
+  starting_ease: number;
+  fsrs_enabled: boolean;
+  fsrs_params?: number[] | null;
+  desired_retention: number;
+  leech_threshold: number;
+  leech_action: 'tag' | 'suspend';
 }
 
 export interface CardRenderedView {
   front_html: string;
   back_html: string;
   css: string;
+}
+
+export interface QuizOption {
+  key: string;
+  label: string;
 }
 
 export interface CleanCardView {
@@ -40,6 +76,11 @@ export interface CleanCardView {
   image_url?: string | null;
   level_tag?: string;
   notes?: string;
+  card_format?: 'standard' | 'mcq';
+  mcq_options?: QuizOption[];
+  mcq_correct_key?: string | null;
+  mcq_explanation?: string;
+  extra_fields?: Array<{ name: string; value: string }>;
 }
 
 export interface CardDetail {
@@ -72,16 +113,20 @@ export interface CardBrowseItem {
   deck_id: number;
   deck_name: string;
   note_id: number;
+  notetype_name: string;
   ord: number;
   type: number;
   queue: number;
+  state_key: string;
   state_label: string;
   due: number;
   ivl: number;
   factor: number;
   reps: number;
   lapses: number;
+  field_order: string[];
   fields: Record<string, string>;
+  field_previews: Record<string, string>;
   tags: string[];
 }
 
@@ -90,6 +135,7 @@ export interface CardBrowseResponse {
   page: number;
   page_size: number;
   total_pages: number;
+  common_fields: string[];
   items: CardBrowseItem[];
 }
 
@@ -100,11 +146,8 @@ export interface StudyQueue {
     learning: number;
     due: number;
   };
-}
-
-export interface QuizOption {
-  key: string;
-  label: string;
+  raw_new_available: number;
+  filter_mode: string;
 }
 
 export interface QuizQuestion {
@@ -112,18 +155,21 @@ export interface QuizQuestion {
   card_id: number;
   prompt: string;
   context_hint?: string;
-  audio_file?: string;
+  image_url?: string | null;
   direction?: string;
   options: QuizOption[];
+  is_native_mcq?: boolean;
 }
 
 export interface QuizAnswerResult {
   is_correct: boolean;
   correct_key: string;
   points_earned: number;
+  xp_gained: number;
   combo_xp: number;
   current_combo: number;
   explanation: string;
+  xp_breakdown?: string | null;
   srs_updated: boolean;
   srs_grade: string;
 }
@@ -139,34 +185,37 @@ export interface QuizFinalResult {
   srs_sync?: boolean;
 }
 
+export interface DailyActivityPoint {
+  date: string;
+  iso_date: string;
+  success: number;
+  fail: number;
+  total: number;
+}
+
 export interface StatsOverview {
   user: {
     name: string;
-    email: string;
+    username?: string | null;
+    email?: string | null;
     avatar_url?: string;
     streak_days: number;
     xp: number;
+    preferred_scheduler?: 'fsrs' | 'sm2';
   };
   daily_goal: {
     completed: number;
     target: number;
   };
   due_count: number;
+  weak_cards_count: number;
+  study_time_today_seconds: number;
   total_cards: number;
   mature_cards: number;
   learning_cards: number;
   new_cards: number;
   retention_rate: number | null;
-}
-
-export interface DevUser {
-  id: string;
-  email: string;
-  display_name: string;
-  avatar_url?: string;
-  role: string;
-  xp: number;
-  streak_days: number;
+  daily_activity_14d?: DailyActivityPoint[];
 }
 
 // --- Knowledge Network (Mạng tri thức) ---
@@ -255,7 +304,6 @@ export interface KnEligibility {
   deck_id: number;
   total_cards: number;
   embedded_cards: number;
-  /** True when this exact deck already has a knowledge network of its own. */
   has_network: boolean;
   has_images: boolean;
   has_text: boolean;

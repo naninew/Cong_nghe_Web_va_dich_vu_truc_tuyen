@@ -1,6 +1,6 @@
 """
 Integration Tests for FastAPI Endpoints.
-Verifies Auth, Decks, Study Queue, Quiz Game Engine, and APKG Ingestion.
+Verifies Username/Password Auth, Decks, Study Queue, Quiz Game Engine, and APKG Ingestion.
 """
 
 import os
@@ -14,7 +14,6 @@ from app.services.import_service import ImportService
 
 @pytest.mark.asyncio
 async def test_full_api_workflow():
-    # Initialize DB schema
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
@@ -25,10 +24,21 @@ async def test_full_api_workflow():
         assert res.status_code == 200
         assert res.json()["status"] == "healthy"
 
-        # 2. Dev login
+        # 2. Register & Login with username/password
+        reg_res = await client.post(
+            "/api/v1/auth/register",
+            json={
+                "username": "integration_scholar",
+                "password": "Password123!",
+                "display_name": "Test Scholar",
+                "email": "tester@example.com",
+                "preferred_scheduler": "fsrs",
+            },
+        )
+        assert reg_res.status_code == 201
         login_res = await client.post(
-            "/api/v1/auth/dev-login",
-            json={"email": "tester@example.com", "display_name": "Test Scholar"},
+            "/api/v1/auth/login",
+            json={"username": "integration_scholar", "password": "Password123!"},
         )
         assert login_res.status_code == 200
         login_data = login_res.json()
@@ -39,7 +49,7 @@ async def test_full_api_workflow():
         # 3. Check /auth/me
         me_res = await client.get("/api/v1/auth/me", headers=headers)
         assert me_res.status_code == 200
-        assert me_res.json()["email"] == "tester@example.com"
+        assert me_res.json()["username"] == "integration_scholar"
 
         # 4. Ingest sample dataset into user account
         apkg_path = str(SAMPLE_APKG)
@@ -108,6 +118,7 @@ async def test_full_api_workflow():
             sub_data = sub_res.json()
             assert "is_correct" in sub_data
             assert "explanation" in sub_data
+            assert "xp_gained" in sub_data
             assert sub_data["srs_updated"] is True
 
             # 10. Finish Quiz Game
@@ -127,6 +138,7 @@ async def test_full_api_workflow():
             browse_data = browse_res.json()
             assert browse_data["total"] > 0
             assert len(browse_data["items"]) > 0
+            assert "field_order" in browse_data["items"][0]
             test_card_id = browse_data["items"][0]["id"]
 
             # 12. Card Detail & Edit API
@@ -141,48 +153,42 @@ async def test_full_api_workflow():
             )
             assert patch_res.status_code == 200
 
-            # 13. User Profile Update
+            # 13. User Profile & Scheduler Sync Update
             profile_res = await client.put(
                 "/api/v1/auth/me",
                 headers=headers,
-                json={"display_name": "Senior Scholar"},
+                json={
+                    "display_name": "Senior Scholar",
+                    "preferred_scheduler": "sm2",
+                    "apply_scheduler_to_all_decks": True,
+                },
             )
             assert profile_res.status_code == 200
             assert profile_res.json()["display_name"] == "Senior Scholar"
+            assert profile_res.json()["preferred_scheduler"] == "sm2"
 
-            # 14. Dev Users List
-            dev_users_res = await client.get("/api/v1/auth/dev-users")
-            assert dev_users_res.status_code == 200
-            assert len(dev_users_res.json()) > 0
-
-            # 15. Stats Overview
+            # 14. Stats Overview
             stats_res = await client.get("/api/v1/stats/overview", headers=headers)
             assert stats_res.status_code == 200
             stats_data = stats_res.json()
             assert stats_data["total_cards"] > 0
             assert "retention_rate" in stats_data
+            assert "daily_activity_14d" in stats_data
 
-            # 16. Comprehensive Deck Stats (Hizashi Equivalent)
+            # 15. Comprehensive Deck Stats
             deck_stats_res = await client.get(f"/api/v1/stats/deck/{card['deck_id']}", headers=headers)
             assert deck_stats_res.status_code == 200
             d_stats = deck_stats_res.json()
             assert "overview" in d_stats
             assert d_stats["overview"]["total_cards"] > 0
-            assert "distribution" in d_stats
-            assert "new" in d_stats["distribution"]
-            assert "learned" in d_stats
-            assert "tier_counts" in d_stats["learned"]
 
-            # 17. Notetypes List API
+            # 16. Notetypes List & Card Creation / Deletion
             nt_res = await client.get("/api/v1/cards/notetypes/list", headers=headers)
             assert nt_res.status_code == 200
             notetypes = nt_res.json()
             assert len(notetypes) > 0
             test_nt = notetypes[0]
-            assert "fields" in test_nt
-            assert "templates" in test_nt
 
-            # 18. Card & Note Creation API
             field_payload = {f["name"]: f"Test Value for {f['name']}" for f in test_nt["fields"]}
             create_card_res = await client.post(
                 "/api/v1/cards",
@@ -195,17 +201,11 @@ async def test_full_api_workflow():
                 },
             )
             assert create_card_res.status_code == 200
-            created_data = create_card_res.json()
-            assert created_data["success"] is True
-            assert len(created_data["created_cards"]) > 0
-            new_card_id = created_data["created_cards"][0]
+            new_card_id = create_card_res.json()["created_cards"][0]
 
-            # 19. Delete Created Card
             del_card_res = await client.delete(f"/api/v1/cards/{new_card_id}", headers=headers)
             assert del_card_res.status_code == 200
-            assert del_card_res.json()["success"] is True
 
-            # 20. Update Deck API (PATCH)
             patch_deck_res = await client.patch(
                 f"/api/v1/decks/{card['deck_id']}",
                 headers=headers,

@@ -2,27 +2,25 @@
   <div class="w-full max-w-7xl mx-auto px-4 sm:px-8 py-8 flex flex-col gap-8 pb-24 lg:pb-8">
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
       <div>
-        <h1 class="text-2xl font-extrabold text-on-surface tracking-tight">Thống Kê Học Tập & Hiệu Suất Nhớ</h1>
-        <p class="text-xs text-on-surface-variant">Telemetry ôn tập, tỷ lệ lưu giữ bộ nhớ FSRS/SM-2 và chi tiết từng bộ thẻ.</p>
+        <h1 class="text-2xl font-extrabold text-on-surface tracking-tight">Thống kê học tập & Hiệu suất ghi nhớ</h1>
+        <p class="text-xs text-on-surface-variant">Theo dõi tỷ lệ ghi nhớ, xu hướng ôn tập 14 ngày gần nhất và báo cáo chi tiết từng bộ thẻ.</p>
       </div>
 
-      <!-- Quick Deck Jump -->
       <div class="flex items-center gap-2">
         <label class="text-xs font-bold text-outline">Xem theo bộ thẻ:</label>
         <select
           v-model="selectedDeckId"
           @change="onDeckSelect"
-          class="px-3 py-2 rounded-xl bg-surface-container-lowest border border-outline-variant/30 text-xs font-bold text-on-surface outline-none shadow-sm cursor-pointer"
+          class="px-3 py-2 rounded-xl bg-surface-container-lowest border border-outline-variant/30 text-xs font-bold text-on-surface outline-none shadow-sm cursor-pointer max-w-xs"
         >
           <option :value="null">-- Chọn bộ thẻ để xem chi tiết --</option>
           <option v-for="d in flatDecks" :key="d.id" :value="d.id">
-            {{ d.fullName }} ({{ d.total_cards }} thẻ)
+            {{ d.fullName }} ({{ d.total_cards.toLocaleString() }} thẻ)
           </option>
         </select>
       </div>
     </div>
 
-    <!-- Error Banner -->
     <div
       v-if="loadError"
       class="px-4 py-3 rounded-xl bg-red-50 border border-error/30 text-error text-xs font-semibold flex items-center justify-between gap-3"
@@ -43,7 +41,7 @@
     <!-- Analytics Bento Grid -->
     <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
       <div class="bg-surface-container-lowest rounded-2xl p-6 border border-outline-variant/20 shadow-sm flex flex-col justify-between">
-        <span class="text-xs font-bold uppercase text-outline">Tỷ Lệ Nhớ Thực Tế</span>
+        <span class="text-xs font-bold uppercase text-outline">Tỷ lệ nhớ thực tế</span>
         <div class="my-4">
           <span class="text-4xl font-extrabold text-secondary">
             {{ stats?.retention_rate != null ? `${stats.retention_rate}%` : '—' }}
@@ -59,25 +57,25 @@
       </div>
 
       <div class="bg-surface-container-lowest rounded-2xl p-6 border border-outline-variant/20 shadow-sm flex flex-col justify-between">
-        <span class="text-xs font-bold uppercase text-outline">Tổng Thẻ Trong Hệ Thống</span>
+        <span class="text-xs font-bold uppercase text-outline">Tổng thẻ trong hệ thống</span>
         <div class="my-4">
           <span class="text-4xl font-extrabold text-on-surface">{{ (stats?.total_cards ?? 0).toLocaleString() }}</span>
           <p class="text-xs text-on-surface-variant mt-2">
-            Tổng số thẻ trong cơ sở dữ liệu đã phân bổ theo từng bộ thẻ và subdeck.
+            Phân bổ trên toàn bộ thư viện của bạn.
           </p>
         </div>
         <div class="flex items-center gap-2 text-xs font-semibold text-primary">
           <span class="material-symbols-outlined text-base">storage</span>
-          <span>{{ stats?.mature_cards ?? 0 }} đã thuộc · {{ stats?.new_cards ?? 0 }} thẻ mới</span>
+          <span>{{ stats?.mature_cards ?? 0 }} đã thuộc · {{ stats?.learning_cards ?? 0 }} đang học · {{ stats?.new_cards ?? 0 }} mới</span>
         </div>
       </div>
 
       <div class="bg-surface-container-lowest rounded-2xl p-6 border border-outline-variant/20 shadow-sm flex flex-col justify-between">
-        <span class="text-xs font-bold uppercase text-outline">Chuỗi Ngày Học Liên Tục</span>
+        <span class="text-xs font-bold uppercase text-outline">Chuỗi ngày học liên tục</span>
         <div class="my-4">
-          <span class="text-4xl font-extrabold text-amber-700">{{ stats?.user.streak_days ?? 0 }} Ngày</span>
+          <span class="text-4xl font-extrabold text-amber-700">{{ stats?.user.streak_days ?? 0 }} ngày</span>
           <p class="text-xs text-on-surface-variant mt-2">
-            {{ (stats?.user.streak_days ?? 0) > 0 ? 'Số ngày học liên tiếp ghi nhận vào hệ thống.' : 'Hoàn thành lượt ôn hôm nay để bắt đầu chuỗi ngày học.' }}
+            {{ (stats?.user.streak_days ?? 0) > 0 ? 'Số ngày học liên tiếp được ghi nhận.' : 'Hoàn thành lượt ôn hôm nay để bắt đầu chuỗi ngày học.' }}
           </p>
         </div>
         <div
@@ -90,19 +88,56 @@
       </div>
     </div>
 
+    <!-- 14-Day Activity Chart -->
+    <div v-if="activity14d.length" class="bg-surface-container-lowest rounded-2xl p-6 border border-outline-variant/20 shadow-sm flex flex-col gap-4">
+      <div class="flex items-center justify-between pb-3 border-b border-surface-container-high/40">
+        <div class="flex items-center gap-2 text-on-surface font-extrabold text-base">
+          <span class="material-symbols-outlined text-primary">bar_chart</span>
+          <span>Biểu đồ ôn tập 14 ngày gần nhất</span>
+        </div>
+        <div class="flex items-center gap-4 text-xs font-bold">
+          <span class="flex items-center gap-1.5 text-emerald-700"><span class="w-3 h-3 rounded-sm bg-emerald-500"></span>Trả lời nhớ</span>
+          <span class="flex items-center gap-1.5 text-rose-700"><span class="w-3 h-3 rounded-sm bg-rose-400"></span>Quên / Ôn lại</span>
+        </div>
+      </div>
+
+      <div class="flex items-end justify-between gap-2 h-48 pt-4">
+        <div
+          v-for="day in activity14d"
+          :key="day.iso_date"
+          class="flex-1 flex flex-col items-center h-full justify-end group"
+          :title="`${day.date}: ${day.success} nhớ, ${day.fail} quên`"
+        >
+          <span class="text-[10px] font-bold text-outline mb-1">{{ day.total > 0 ? day.total : '' }}</span>
+          <div class="w-full max-w-[28px] flex flex-col justify-end rounded-t-lg overflow-hidden bg-surface-container-low/60" style="height: 132px;">
+            <div
+              v-if="day.fail > 0"
+              class="w-full bg-rose-400 transition-all duration-500"
+              :style="{ height: `${(day.fail / maxDailyReviews) * 100}%` }"
+            ></div>
+            <div
+              v-if="day.success > 0"
+              class="w-full bg-emerald-500 transition-all duration-500"
+              :style="{ height: `${(day.success / maxDailyReviews) * 100}%` }"
+            ></div>
+          </div>
+          <span class="text-[10px] text-outline mt-2 font-mono">{{ day.date }}</span>
+        </div>
+      </div>
+    </div>
+
     <!-- Quick Links to Deck Stats -->
     <div class="bg-surface-container-lowest rounded-2xl p-6 border border-outline-variant/20 shadow-sm flex flex-col gap-4">
       <div class="flex items-center justify-between pb-3 border-b border-surface-container-high/40">
         <div class="flex items-center gap-2 text-on-surface font-extrabold text-base">
           <span class="material-symbols-outlined text-primary">donut_large</span>
-          <span>Danh Sách Bộ Thẻ & Thống Kê Chuyên Sâu</span>
+          <span>Danh sách bộ thẻ & Thống kê chuyên sâu</span>
         </div>
         <router-link to="/library" class="text-xs font-bold text-primary hover:underline">
-          Quản lý trong Library →
+          Quản lý trong Thư viện →
         </router-link>
       </div>
 
-      <!-- Empty State -->
       <div
         v-if="!deckStore.isLoading && flatDecks.length === 0"
         class="py-8 text-center flex flex-col items-center gap-3"
@@ -113,14 +148,14 @@
         <div class="flex flex-col gap-1">
           <h4 class="font-bold text-sm text-on-surface">Chưa có bộ thẻ nào</h4>
           <p class="text-xs text-on-surface-variant">
-            Hãy tạo bộ thẻ hoặc import file .apkg trong Library để xem thống kê chi tiết.
+            Hãy tạo bộ thẻ hoặc nhập file .apkg trong Thư viện để xem thống kê chi tiết.
           </p>
         </div>
         <router-link
           to="/library"
           class="px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-primary-container transition-colors"
         >
-          Đi tới Library
+          Đi tới Thư viện
         </router-link>
       </div>
 
@@ -135,7 +170,7 @@
               {{ d.name }}
             </h4>
             <span class="text-[11px] text-outline font-semibold">
-              {{ d.total_cards.toLocaleString() }} thẻ · {{ d.counts.due }} cần ôn
+              {{ d.total_cards.toLocaleString() }} thẻ · {{ d.counts.due }} đến hạn · {{ d.counts.new }} mới hôm nay
             </span>
           </div>
 
@@ -144,7 +179,7 @@
             class="w-full py-2 rounded-xl bg-primary-fixed hover:bg-primary-fixed-dim text-on-primary-fixed font-bold text-xs text-center flex items-center justify-center gap-1.5 transition-colors"
           >
             <span class="material-symbols-outlined text-base">insights</span>
-            <span>Xem Báo Cáo & Ma Trận Từ</span>
+            <span>Xem báo cáo chi tiết</span>
           </router-link>
         </div>
       </div>
@@ -157,13 +192,16 @@ import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useDeckStore } from '../stores/deck';
 import api from '../api/client';
-import type { StatsOverview, DeckTree } from '../types';
+import type { StatsOverview, DeckTree, DailyActivityPoint } from '../types';
 
 const router = useRouter();
 const deckStore = useDeckStore();
 const stats = ref<StatsOverview | null>(null);
 const selectedDeckId = ref<number | null>(null);
 const loadError = ref<string | null>(null);
+
+const activity14d = computed<DailyActivityPoint[]>(() => stats.value?.daily_activity_14d || []);
+const maxDailyReviews = computed(() => Math.max(1, ...activity14d.value.map((d) => d.total)));
 
 const retentionStatus = computed(() => {
   const rate = stats.value?.retention_rate;
@@ -177,8 +215,8 @@ const retentionStatus = computed(() => {
   }
   if (rate >= 85) {
     return {
-      label: 'Tham số FSRS tối ưu',
-      desc: 'Thuật toán Spaced Repetition đang duy trì tỷ lệ nhớ ở mức rất tốt.',
+      label: 'Ghi nhớ rất hiệu quả',
+      desc: 'Lịch lặp lại ngắt quãng đang duy trì tỷ lệ nhớ ở mức tối ưu.',
       icon: 'check_circle',
       className: 'text-secondary',
     };
@@ -193,7 +231,7 @@ const retentionStatus = computed(() => {
   }
   return {
     label: 'Cần ôn tập thêm',
-    desc: 'Tỷ lệ nhớ đang dưới ngưỡng tối ưu. Bạn nên ôn lại các thẻ hay quên.',
+    desc: 'Tỷ lệ nhớ đang thấp, bạn nên vào mục Ôn thẻ yếu để củng cố lại kiến thức.',
     icon: 'warning',
     className: 'text-error',
   };

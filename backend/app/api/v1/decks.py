@@ -133,11 +133,11 @@ async def get_deck_config(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Scheduling options of a deck (defaults if the deck has no options preset yet)."""
+    """Scheduling options of a deck (inherits parent or user preference when no preset yet)."""
     deck = await _get_owned_deck(db, user, deck_id)
     cfg = await _get_deck_config(db, user, deck)
     if not cfg:
-        return DeckConfigSchema()
+        return DeckConfigSchema(fsrs_enabled=(user.preferred_scheduler == "fsrs"))
     return DeckConfigSchema.model_validate(cfg, from_attributes=True)
 
 

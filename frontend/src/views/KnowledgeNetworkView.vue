@@ -13,7 +13,7 @@
         <div>
           <h1 class="text-2xl font-extrabold text-on-surface tracking-tight flex items-center gap-2">
             <span class="material-symbols-outlined text-primary">hub</span>
-            Mạng Tri Thức
+            Mạng tri thức
           </h1>
           <p class="text-xs text-on-surface-variant mt-0.5">
             {{ deckName }} · trực quan hóa mối quan hệ ngữ nghĩa giữa các thẻ bài
@@ -45,7 +45,7 @@
           title="Bộ thẻ này quá lớn. Hãy dựng mạng cho từng bộ thẻ con."
         >
           <span class="material-symbols-outlined text-base">hourglass_top</span>
-          <span>Quá Lớn - Dựng Cho Deck Con</span>
+          <span>Chưa đủ điều kiện — Hãy dựng cho bộ thẻ con</span>
         </button>
       </div>
     </div>

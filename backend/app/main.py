@@ -22,6 +22,41 @@ def _ensure_schema_columns(sync_conn):
         cols = {c["name"] for c in inspector.get_columns("users")}
         if "daily_goal" not in cols:
             sync_conn.execute(text("ALTER TABLE users ADD COLUMN daily_goal INTEGER NOT NULL DEFAULT 50"))
+        if "username" not in cols:
+            sync_conn.execute(text("ALTER TABLE users ADD COLUMN username VARCHAR(64)"))
+        if "password_hash" not in cols:
+            sync_conn.execute(text("ALTER TABLE users ADD COLUMN password_hash VARCHAR(255)"))
+        if "preferred_scheduler" not in cols:
+            sync_conn.execute(
+                text("ALTER TABLE users ADD COLUMN preferred_scheduler VARCHAR(16) NOT NULL DEFAULT 'fsrs'")
+            )
+        if sync_conn.dialect.name == "postgresql":
+            sync_conn.execute(text("ALTER TABLE users ALTER COLUMN email DROP NOT NULL"))
+        sync_conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_username ON users (username)"))
+
+        # Backfill missing usernames for legacy accounts so they remain accessible
+        rows = sync_conn.execute(
+            text("SELECT id, email, username FROM users WHERE username IS NULL OR username = ''")
+        ).fetchall()
+        existing_usernames = {
+            r[0]
+            for r in sync_conn.execute(
+                text("SELECT username FROM users WHERE username IS NOT NULL AND username != ''")
+            ).fetchall()
+        }
+        for uid, email, _ in rows:
+            base = (email.split("@")[0] if email and "@" in email else f"user_{uid[:6]}").lower()
+            base = "".join(ch if ch.isalnum() or ch in "_.-" else "_" for ch in base)[:24] or f"user_{uid[:6]}"
+            cand = base
+            suffix = 1
+            while cand in existing_usernames:
+                cand = f"{base}_{suffix}"
+                suffix += 1
+            existing_usernames.add(cand)
+            sync_conn.execute(
+                text("UPDATE users SET username = :uname WHERE id = :uid"),
+                {"uname": cand, "uid": uid},
+            )
 
 
 def _ensure_knowledge_constraints(sync_conn):

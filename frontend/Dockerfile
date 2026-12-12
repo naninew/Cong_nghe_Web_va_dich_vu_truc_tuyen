@@ -7,6 +7,7 @@ COPY package*.json ./
 RUN npm install
 
 COPY . .
+RUN npm run type-check
 RUN npm run build
 
 # Production stage

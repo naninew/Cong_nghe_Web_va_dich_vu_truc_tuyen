@@ -6,7 +6,7 @@
       :class="$route.path === '/dashboard' ? 'text-primary' : 'text-outline hover:text-on-surface'"
     >
       <span class="material-symbols-outlined text-2xl">dashboard</span>
-      <span class="text-[10px] mt-0.5">Home</span>
+      <span class="text-[10px] mt-0.5">Tổng quan</span>
     </router-link>
 
     <router-link
@@ -15,10 +15,9 @@
       :class="$route.path.startsWith('/library') || $route.path.startsWith('/decks') ? 'text-primary' : 'text-outline hover:text-on-surface'"
     >
       <span class="material-symbols-outlined text-2xl">style</span>
-      <span class="text-[10px] mt-0.5">Decks</span>
+      <span class="text-[10px] mt-0.5">Thư viện</span>
     </router-link>
 
-    <!-- Center Play/Study Action button -->
     <router-link
       to="/study"
       class="flex flex-col items-center justify-center -translate-y-3"
@@ -26,7 +25,7 @@
       <div class="w-12 h-12 rounded-full bg-primary text-on-primary flex items-center justify-center shadow-lg shadow-primary/30 active:scale-95 transition-transform">
         <span class="material-symbols-outlined text-2xl">school</span>
       </div>
-      <span class="text-[10px] font-bold text-primary mt-1">Study</span>
+      <span class="text-[10px] font-bold text-primary mt-1">Học thẻ</span>
     </router-link>
 
     <router-link
@@ -44,7 +43,7 @@
       :class="$route.path === '/analytics' ? 'text-primary' : 'text-outline hover:text-on-surface'"
     >
       <span class="material-symbols-outlined text-2xl">insights</span>
-      <span class="text-[10px] mt-0.5">Stats</span>
+      <span class="text-[10px] mt-0.5">Thống kê</span>
     </router-link>
   </nav>
 </template>
