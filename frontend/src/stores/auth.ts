@@ -3,22 +3,30 @@ import { ref, computed } from 'vue';
 import api from '../api/client';
 import type { User } from '../types';
 
+export interface RegisterPayload {
+  username: string;
+  password: string;
+  display_name: string;
+  email?: string;
+  preferred_scheduler?: 'fsrs' | 'sm2';
+}
+
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<User | null>(null);
   const token = ref<string | null>(localStorage.getItem('memora_access_token'));
 
   const isAuthenticated = computed(() => !!token.value);
 
-  async function loginWithDev(email: string = 'tester@example.com', displayName: string = 'Scholar Alex') {
-    const res = await api.post('/auth/dev-login', { email, display_name: displayName });
+  async function login(username: string, password: string) {
+    const res = await api.post('/auth/login', { username, password });
     token.value = res.data.access_token;
     user.value = res.data.user;
     localStorage.setItem('memora_access_token', res.data.access_token);
     return res.data;
   }
 
-  async function loginWithGoogle(idToken: string) {
-    const res = await api.post('/auth/google', { id_token: idToken });
+  async function register(payload: RegisterPayload) {
+    const res = await api.post('/auth/register', payload);
     token.value = res.data.access_token;
     user.value = res.data.user;
     localStorage.setItem('memora_access_token', res.data.access_token);
@@ -47,8 +55,8 @@ export const useAuthStore = defineStore('auth', () => {
     user,
     token,
     isAuthenticated,
-    loginWithDev,
-    loginWithGoogle,
+    login,
+    register,
     fetchProfile,
     logout,
   };

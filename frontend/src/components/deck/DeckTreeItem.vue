@@ -7,7 +7,6 @@
     >
       <!-- Left: Expand icon, Folder Icon, Name & Badges -->
       <div class="flex items-center gap-2.5 min-w-0">
-        <!-- Expand/Collapse toggle if has children -->
         <button
           v-if="hasChildren"
           @click="isExpanded = !isExpanded"
@@ -21,7 +20,6 @@
           ·
         </span>
 
-        <!-- Folder icon with level color -->
         <span
           class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
           :class="depth === 0 ? 'bg-primary-fixed text-on-primary-fixed font-bold' : 'bg-surface-container-high text-on-surface-variant'"
@@ -31,9 +29,8 @@
           </span>
         </span>
 
-        <!-- Deck Title & Relative Name -->
         <div class="flex flex-col min-w-0">
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 flex-wrap">
             <h3 class="font-bold text-sm text-on-surface truncate" :title="deck.name">
               {{ deck.name }}
             </h3>
@@ -41,43 +38,46 @@
               v-if="deck.total_cards > 0"
               class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-surface-container text-on-surface-variant shrink-0"
             >
-              {{ deck.total_cards.toLocaleString() }} cards
+              {{ deck.total_cards.toLocaleString() }} thẻ
+            </span>
+            <span
+              v-if="deck.daily_goal"
+              class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-surface-container-low text-outline shrink-0"
+              :title="`Mục tiêu mỗi ngày: ${deck.daily_goal.new_per_day} thẻ mới, ${deck.daily_goal.reviews_per_day} lượt ôn`"
+            >
+              Mục tiêu: {{ deck.daily_goal.new_done_today }}/{{ deck.daily_goal.new_per_day + deck.daily_goal.extra_new_today }} mới · {{ deck.daily_goal.fsrs_enabled ? 'FSRS-5' : 'SM-2' }}
             </span>
           </div>
 
-          <!-- Counter badges (New, Learning, Due) -->
           <div class="flex items-center gap-2 text-[11px] font-medium mt-0.5">
-            <span class="text-blue-600 font-bold">{{ deck.counts.new }} New</span>
+            <span class="text-blue-600 font-bold" title="Số thẻ mới còn lại trong hạn mức hôm nay">{{ deck.counts.new }} Mới</span>
             <span class="text-outline">·</span>
-            <span class="text-amber-600 font-bold">{{ deck.counts.learning }} Learning</span>
+            <span class="text-amber-600 font-bold" title="Số thẻ đang học lại">{{ deck.counts.learning }} Đang học</span>
             <span class="text-outline">·</span>
-            <span class="text-emerald-600 font-bold">{{ deck.counts.due }} Due</span>
+            <span class="text-emerald-600 font-bold" title="Số thẻ đến hạn ôn hôm nay">{{ deck.counts.due }} Đến hạn</span>
           </div>
         </div>
       </div>
 
       <!-- Right: Action buttons -->
-      <div class="flex items-center gap-2 shrink-0 self-end sm:self-center">
-        <!-- Study button -->
+      <div class="flex items-center gap-1.5 shrink-0 self-end sm:self-center flex-wrap">
         <button
-          @click="openStudyModal"
+          @click="showStudyModal = true"
           class="px-3 py-1.5 rounded-xl bg-primary text-on-primary text-xs font-bold shadow-[0_2px_0_0_#1a0f91] active:translate-y-[1px] active:shadow-none hover:bg-primary-container transition-all flex items-center gap-1"
-          title="Chọn cách học: SRS truyền thống hoặc theo Mạng tri thức"
+          title="Chọn chế độ học cho bộ thẻ này"
         >
           <span class="material-symbols-outlined text-sm leading-none">play_arrow</span>
-          <span>Study</span>
+          <span>Học ngay</span>
         </button>
 
-        <!-- Knowledge network button -->
         <router-link
           :to="`/decks/${deck.id}/network`"
           class="p-1.5 rounded-xl text-outline hover:text-primary hover:bg-surface-container transition-colors"
-          title="Mạng tri thức (trực quan hóa quan hệ giữa các thẻ)"
+          title="Mạng tri thức"
         >
           <span class="material-symbols-outlined text-lg">hub</span>
         </router-link>
 
-        <!-- Quiz button -->
         <router-link
           :to="`/games?deck_id=${deck.id}`"
           class="px-3 py-1.5 rounded-xl bg-surface-container-low text-on-surface text-xs font-bold border border-outline-variant/30 hover:bg-surface-container-high transition-colors flex items-center gap-1"
@@ -86,34 +86,38 @@
           <span>Quiz</span>
         </router-link>
 
-        <!-- Browse cards button -->
+        <button
+          @click="showOptionsModal = true"
+          class="p-1.5 rounded-xl text-outline hover:text-primary hover:bg-surface-container transition-colors"
+          title="Cài đặt mục tiêu mỗi ngày & thuật toán SRS"
+        >
+          <span class="material-symbols-outlined text-lg">tune</span>
+        </button>
+
         <router-link
           :to="`/browse?deck_id=${deck.id}`"
           class="p-1.5 rounded-xl text-outline hover:text-on-surface hover:bg-surface-container transition-colors"
-          title="Browse Cards in this Deck"
+          title="Duyệt thẻ trong bộ thẻ này"
         >
           <span class="material-symbols-outlined text-lg">search</span>
         </router-link>
 
-        <!-- Stats button (Hizashi Dashboard equivalent) -->
         <router-link
           :to="`/decks/${deck.id}/stats`"
           class="p-1.5 rounded-xl text-outline hover:text-primary hover:bg-surface-container transition-colors"
-          title="Thống kê chuyên sâu (Hizashi Dashboard)"
+          title="Thống kê chi tiết bộ thẻ"
         >
           <span class="material-symbols-outlined text-lg">insights</span>
         </router-link>
 
-        <!-- Edit Deck button -->
         <button
           @click="$emit('editDeck', deck)"
           class="p-1.5 rounded-xl text-outline hover:text-on-surface hover:bg-surface-container transition-colors"
-          title="Đổi tên / Chỉnh sửa bộ thẻ"
+          title="Đổi tên hoặc sửa mô tả bộ thẻ"
         >
           <span class="material-symbols-outlined text-lg">edit</span>
         </button>
 
-        <!-- Delete Deck button -->
         <button
           @click="$emit('deleteDeck', deck)"
           class="p-1.5 rounded-xl text-outline hover:text-red-600 hover:bg-red-50 transition-colors"
@@ -122,19 +126,17 @@
           <span class="material-symbols-outlined text-lg">delete</span>
         </button>
 
-        <!-- Export .apkg button -->
         <a
           :href="`/api/v1/import-export/export/deck/${deck.id}`"
           target="_blank"
           class="p-1.5 rounded-xl text-outline hover:text-on-surface hover:bg-surface-container transition-colors"
-          title="Export Deck as .apkg"
+          title="Xuất bộ thẻ ra file .apkg"
         >
           <span class="material-symbols-outlined text-lg">download</span>
         </a>
       </div>
     </div>
 
-    <!-- Study Mode Selection Modal -->
     <StudyModeModal
       v-if="showStudyModal"
       :show="showStudyModal"
@@ -143,7 +145,15 @@
       @close="showStudyModal = false"
     />
 
-    <!-- Recursive Subdecks List -->
+    <DeckOptionsModal
+      v-if="showOptionsModal"
+      :show="showOptionsModal"
+      :deck-id="deck.id"
+      :deck-name="deck.name"
+      @close="showOptionsModal = false"
+      @saved="$emit('refreshDecks')"
+    />
+
     <div
       v-if="hasChildren && isExpanded"
       class="flex flex-col gap-2 pl-2 sm:pl-3 border-l-2 border-surface-container-high ml-4 transition-all"
@@ -155,6 +165,7 @@
         :depth="depth + 1"
         @edit-deck="$emit('editDeck', $event)"
         @delete-deck="$emit('deleteDeck', $event)"
+        @refresh-decks="$emit('refreshDecks')"
       />
     </div>
   </div>
@@ -164,6 +175,7 @@
 import { ref, computed } from 'vue';
 import type { DeckTree } from '../../types';
 import StudyModeModal from '../knowledge/StudyModeModal.vue';
+import DeckOptionsModal from './DeckOptionsModal.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -178,16 +190,12 @@ const props = withDefaults(
 defineEmits<{
   (e: 'editDeck', deck: DeckTree): void;
   (e: 'deleteDeck', deck: DeckTree): void;
+  (e: 'refreshDecks'): void;
 }>();
 
-// Default expand root nodes and first 2 levels
 const isExpanded = ref(props.depth < 2);
 const hasChildren = computed(() => props.deck.children && props.deck.children.length > 0);
 
-// Study mode selection modal
 const showStudyModal = ref(false);
-
-function openStudyModal() {
-  showStudyModal.value = true;
-}
+const showOptionsModal = ref(false);
 </script>

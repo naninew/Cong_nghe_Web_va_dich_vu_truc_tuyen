@@ -4,12 +4,16 @@ Packages decks, notes, cards, and templates into a valid standard Anki .apkg fil
 """
 
 import os
+import re
 import zipfile
 import sqlite3
 import json
 import tempfile
 import time
 from typing import List, Dict, Any, Optional
+
+_IMG_SRC_RE = re.compile(r'<img[^>]+src=["\']([^"\']+)["\']', re.IGNORECASE)
+_SOUND_RE = re.compile(r"\[sound:([^\]]+)\]", re.IGNORECASE)
 
 
 ANKI_COL_SCHEMA_SQL = """
@@ -84,15 +88,37 @@ class ApkgExporter:
     def __init__(self, output_path: str):
         self.output_path = output_path
 
+    @staticmethod
+    def _collect_media_refs(notes: List[Dict[str, Any]]) -> List[str]:
+        """Ordered, de-duplicated media filenames referenced by note fields (<img src>, [sound:...])."""
+        seen = set()
+        refs: List[str] = []
+        for n in notes:
+            for fld in n.get("fields", []) or []:
+                if not fld:
+                    continue
+                candidates = _IMG_SRC_RE.findall(fld) + _SOUND_RE.findall(fld)
+                for cand in candidates:
+                    name = os.path.basename(cand.strip())
+                    if name and name not in seen:
+                        seen.add(name)
+                        refs.append(name)
+        return refs
+
     def export(
         self,
         decks: List[Dict[str, Any]],
         notetypes: List[Dict[str, Any]],
         notes: List[Dict[str, Any]],
         cards: List[Dict[str, Any]],
+        media_dir: Optional[str] = None,
     ) -> str:
         """
         Create .apkg file from deck, notetype, note, and card dictionaries.
+
+        :param media_dir: Folder holding the media files referenced by the notes.
+            Every referenced file that exists there is packaged into the .apkg
+            and registered in the ``media`` map (audio is skipped system-wide).
         """
         with tempfile.TemporaryDirectory(prefix="anki_export_") as td:
             db_path = os.path.join(td, "collection.anki21")
@@ -206,9 +232,24 @@ class ApkgExporter:
             # Create destination directory if needed
             os.makedirs(os.path.dirname(os.path.abspath(self.output_path)), exist_ok=True)
 
-            # Zip into .apkg
+            # Zip into .apkg (with referenced media, if a media folder was provided)
+            media_map: Dict[str, str] = {}
+            media_files: List[tuple] = []
+            if media_dir and os.path.isdir(media_dir):
+                audio_exts = {".mp3", ".wav", ".ogg", ".m4a", ".aac", ".flac", ".opus", ".wma"}
+                for ref in self._collect_media_refs(notes):
+                    if os.path.splitext(ref)[1].lower() in audio_exts:
+                        continue
+                    src = os.path.join(media_dir, ref)
+                    if os.path.isfile(src):
+                        archive_name = str(len(media_files))
+                        media_map[archive_name] = ref
+                        media_files.append((src, archive_name))
+
             with zipfile.ZipFile(self.output_path, "w", zipfile.ZIP_DEFLATED) as z:
                 z.write(db_path, "collection.anki21")
-                z.writestr("media", "{}")
+                for src, archive_name in media_files:
+                    z.write(src, archive_name)
+                z.writestr("media", json.dumps(media_map))
 
         return self.output_path

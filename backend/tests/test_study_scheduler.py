@@ -295,9 +295,10 @@ def test_sanitizes_untrusted_field_html():
 
 def test_sound_filename_is_escaped():
     out = front("{{A}}", {"A": "[sound:a'b\"<x>.mp3]"})
-    assert "a'b" not in out.split("data-sound=")[0]
-    assert '<x>' not in out
-    assert "a%27b%22%3Cx%3E.mp3" in out
+    assert out == ""
+    assert "<x>" not in out
+    assert "data-sound=" not in out
+    assert "data-src=" not in out
 
 
 def test_hint_ids_are_unique():
@@ -323,8 +324,11 @@ async def test_study_queue_uses_deck_config_and_does_not_loop():
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        email = f"study-{uuid.uuid4().hex[:8]}@example.com"
-        login = (await client.post("/api/v1/auth/dev-login", json={"email": email})).json()
+        username = f"study_{uuid.uuid4().hex[:8]}"
+        login = (await client.post(
+            "/api/v1/auth/register",
+            json={"username": username, "password": "Password123!", "display_name": "Study Tester"},
+        )).json()
         headers = {"Authorization": f"Bearer {login['access_token']}"}
         user_id = login["user"]["id"]
 
@@ -379,9 +383,11 @@ async def test_study_queue_uses_deck_config_and_does_not_loop():
 
 
 def test_rendered_html_has_no_inline_javascript():
-    """Hint links and audio buttons use data-* attributes (frontend sanitizes with DOMPurify)."""
+    """Hint links use data-* attributes and audio tags are stripped (frontend sanitizes with DOMPurify)."""
     out = R.render_card("{{hint:A}} [sound:a.mp3] {{B}}", "{{FrontSide}}", {"A": "hint", "B": "x"})
     for html_out in (out["front_html"], out["back_html"]):
         assert "onclick" not in html_out.lower()
+        assert "data-src" not in html_out.lower()
+        assert "[sound:" not in html_out.lower()
+        assert "a.mp3" not in html_out.lower()
     assert 'data-hint-target="hint_body_' in out["front_html"]
-    assert 'data-src="/media/u1/a.mp3"' in out["front_html"]

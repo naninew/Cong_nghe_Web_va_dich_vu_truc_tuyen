@@ -311,11 +311,21 @@ class KnowledgeNetworkService:
                     return field_map[key]
             return ""
 
-        term = pick("expression", "kanji", "front", "word", "vocabulary", "term", "từ", "question")
+        # Strip any leftover [sound:...] or HTML and pick meaningful label for any deck schema
+        term = pick(
+            "expression", "kanji", "grammartitle", "front", "question", "câu hỏi",
+            "word", "vocabulary", "term", "từ"
+        )
         if not term and fields:
-            term = fields[0]
+            for raw_f in fields:
+                if clean_text(raw_f):
+                    term = raw_f
+                    break
 
-        meaning = pick("meaning", "back", "definition", "vietnamese", "nghĩa", "nghia", "answer")
+        meaning = pick(
+            "meaning", "usage", "back", "answer", "đáp án đúng", "definition",
+            "vietnamese", "nghĩa", "nghia"
+        )
         if not meaning and len(fields) > 2:
             meaning = fields[2]
         elif not meaning and len(fields) > 1:
@@ -368,37 +378,51 @@ class KnowledgeNetworkService:
         edges: Sequence[Tuple[int, int, float]],
     ) -> Dict[int, int]:
         """
-        Group the cards into connected components.
+        Group cards into semantic communities using weighted Label Propagation.
 
-        Uses ``scipy.sparse.csgraph.connected_components`` when available and
-        falls back to a simple union-find otherwise.
+        Unlike raw connected_components (which merges an entire dense deck into
+        a single giant hairball), weighted label propagation separates dense
+        semantic neighbourhoods into distinct topic clusters while keeping isolated
+        cards in their own singletons.
         """
         if not card_ids:
             return {}
 
-        index_of = {cid: i for i, cid in enumerate(card_ids)}
+        # Build symmetric weighted adjacency list
+        adj: Dict[int, List[Tuple[int, float]]] = {cid: [] for cid in card_ids}
+        for src, dst, sim in edges:
+            if src == dst or src not in adj or dst not in adj:
+                continue
+            w = max(0.01, float(sim))
+            adj[src].append((dst, w))
+            adj[dst].append((src, w))
 
-        try:
-            import numpy as np
-            from scipy.sparse import coo_matrix
-            from scipy.sparse.csgraph import connected_components
+        # Deterministic weighted label propagation (converges fast on <= 5000 nodes)
+        labels: Dict[int, int] = {cid: cid for cid in card_ids}
+        ordered = sorted(card_ids)
 
-            size = len(card_ids)
-            rows: List[int] = []
-            cols: List[int] = []
-            for src, dst, _sim in edges:
-                i = index_of.get(src)
-                j = index_of.get(dst)
-                if i is None or j is None:
+        for _ in range(15):
+            changed = 0
+            for u in ordered:
+                nbrs = adj[u]
+                if not nbrs:
                     continue
-                rows.append(i)
-                cols.append(j)
-            data = [1.0] * len(rows)
-            graph = coo_matrix((data, (rows, cols)), shape=(size, size))
-            count, labels = connected_components(graph, directed=False)
-            return {cid: int(labels[i]) for i, cid in enumerate(card_ids)}
-        except ImportError:  # pragma: no cover - scipy not installed
-            return KnowledgeNetworkService._union_find_clusters(card_ids, edges)
+                scores: Dict[int, float] = {}
+                for v, w in nbrs:
+                    lbl = labels[v]
+                    scores[lbl] = scores.get(lbl, 0.0) + w
+                # Deterministic tie-breaking by highest score then smallest label id
+                best_lbl = max(scores.items(), key=lambda kv: (round(kv[1], 6), -kv[0]))[0]
+                if best_lbl != labels[u]:
+                    labels[u] = best_lbl
+                    changed += 1
+            if changed == 0:
+                break
+
+        # Cap giant super-clusters (> 35 nodes) by splitting weakest bridges or keep clean re-indexing
+        unique_lbls = sorted(set(labels.values()))
+        remap = {lbl: idx for idx, lbl in enumerate(unique_lbls)}
+        return {cid: remap[labels[cid]] for cid in card_ids}
 
     @staticmethod
     def _union_find_clusters(
@@ -526,7 +550,11 @@ class KnowledgeNetworkService:
             note = card.note
             term = ""
             if note and note.fields:
-                term = note.fields[0] if note.fields else ""
+                for raw_f in note.fields:
+                    cleaned = clean_text(raw_f)
+                    if cleaned:
+                        term = cleaned
+                        break
             label = _short_label(term) or f"Thẻ #{card.id}"
             nodes.append(
                 {

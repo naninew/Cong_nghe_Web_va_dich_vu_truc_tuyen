@@ -3,47 +3,44 @@
     <!-- Top Action Bar -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
       <div>
-        <h1 class="text-2xl font-extrabold text-on-surface tracking-tight">Thư Viện Bộ Thẻ & Thẻ Học</h1>
-        <p class="text-xs text-on-surface-variant">Quản lý các bộ thẻ Anki, hệ thống subdeck phân cấp, và tạo mới thẻ ghi nhớ.</p>
+        <h1 class="text-2xl font-extrabold text-on-surface tracking-tight">Thư viện bộ thẻ</h1>
+        <p class="text-xs text-on-surface-variant">Quản lý bộ thẻ Anki, cấu hình mục tiêu mỗi ngày cho từng bộ thẻ, nhập/xuất file .apkg và thêm thẻ mới.</p>
       </div>
 
       <div class="flex flex-wrap items-center gap-3">
-        <!-- Add Card button -->
         <button
           @click="openAddCardModal"
           class="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-secondary text-white text-xs font-bold shadow-[0_3px_0_0_#00452e] active:translate-y-[2px] active:shadow-none hover:bg-secondary/90 transition-all"
         >
           <span class="material-symbols-outlined text-base">note_add</span>
-          <span>Thêm Thẻ Mới</span>
+          <span>Thêm thẻ mới</span>
         </button>
 
-        <!-- New Deck button -->
         <button
           @click="showCreateModal = true"
           class="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-surface-container-lowest text-on-surface text-xs font-bold border border-outline-variant/30 hover:bg-surface-container-high transition-colors shadow-sm"
         >
           <span class="material-symbols-outlined text-base text-primary">add</span>
-          <span>Tạo Bộ Thẻ</span>
+          <span>Tạo bộ thẻ</span>
         </button>
 
-        <!-- Import .apkg button -->
         <button
           @click="showImportModal = true"
           class="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary text-on-primary text-xs font-bold shadow-[0_3px_0_0_#1a0f91] active:translate-y-[2px] active:shadow-none hover:bg-primary-container transition-all"
         >
           <span class="material-symbols-outlined text-base">upload_file</span>
-          <span>Import .apkg</span>
+          <span>Nhập file .apkg</span>
         </button>
       </div>
     </div>
 
-    <!-- Search and Filter Bar -->
+    <!-- Search Bar -->
     <div class="flex items-center gap-3 p-3 bg-surface-container-lowest rounded-2xl border border-outline-variant/20 shadow-sm">
       <span class="material-symbols-outlined text-outline">search</span>
       <input
         v-model="searchQuery"
         type="text"
-        placeholder="Tìm kiếm bộ thẻ theo tên hoặc thư mục con..."
+        placeholder="Tìm kiếm bộ thẻ theo tên hoặc bộ thẻ con..."
         class="bg-transparent border-none outline-none w-full text-xs text-on-surface placeholder:text-outline"
       />
       <span v-if="searchQuery" @click="searchQuery = ''" class="material-symbols-outlined text-outline cursor-pointer text-base">
@@ -60,29 +57,29 @@
 
       <div v-else-if="filteredDecks.length === 0" class="p-12 text-center bg-surface-container-lowest rounded-2xl border border-outline-variant/20">
         <span class="material-symbols-outlined text-4xl text-outline mb-2">folder_off</span>
-        <h3 class="font-bold text-base text-on-surface">Không Tìm Thấy Bộ Thẻ</h3>
+        <h3 class="font-bold text-base text-on-surface">Chưa tìm thấy bộ thẻ</h3>
         <p class="text-xs text-on-surface-variant max-w-sm mx-auto mt-1 mb-4">
-          Tải lên gói Anki (.apkg) hoặc bấm Tạo Bộ Thẻ để bắt đầu học tập.
+          Hãy tải lên file Anki (.apkg) hoặc tạo bộ thẻ mới để bắt đầu học tập.
         </p>
         <button
           @click="showImportModal = true"
           class="px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold"
         >
-          Nạp Dữ Liệu .apkg
+          Nhập dữ liệu .apkg
         </button>
       </div>
 
-      <!-- Deck Item Recursive Component -->
       <DeckTreeItem
         v-for="deck in filteredDecks"
         :key="deck.id"
         :deck="deck"
         @edit-deck="handleEditDeck"
         @delete-deck="handleDeleteDeck"
+        @refresh-decks="deckStore.fetchDecks()"
       />
     </div>
 
-    <!-- ================= MODAL: CREATE DECK ================= -->
+    <!-- MODAL: CREATE DECK -->
     <div
       v-if="showCreateModal"
       class="fixed inset-0 bg-on-surface/40 backdrop-blur-sm z-50 flex items-center justify-center p-4"
@@ -91,7 +88,7 @@
         <div class="flex items-center justify-between pb-2 border-b border-surface-container-high/40">
           <div class="flex items-center gap-2">
             <span class="material-symbols-outlined text-primary text-xl">create_new_folder</span>
-            <h2 class="font-bold text-base text-on-surface">Tạo Bộ Thẻ Mới</h2>
+            <h2 class="font-bold text-base text-on-surface">Tạo bộ thẻ mới</h2>
           </div>
           <button @click="showCreateModal = false" class="text-outline hover:text-on-surface">
             <span class="material-symbols-outlined text-lg">close</span>
@@ -100,11 +97,11 @@
 
         <div class="flex flex-col gap-3 text-xs">
           <div class="flex flex-col gap-1">
-            <label class="font-bold text-on-surface-variant">Tên bộ thẻ (dùng :: để tạo subdeck lồng nhau)</label>
+            <label class="font-bold text-on-surface-variant">Tên bộ thẻ (dùng :: để tạo thư mục con)</label>
             <input
               v-model="newDeckName"
               type="text"
-              placeholder="Ví dụ: Tiếng Anh::Từ Vựng IELTS"
+              placeholder="Ví dụ: Tiếng Anh::Từ vựng IELTS"
               class="px-3 py-2.5 rounded-xl bg-surface-container-low border border-outline-variant/20 text-xs text-on-surface outline-none focus:border-primary"
             />
           </div>
@@ -114,7 +111,7 @@
             <textarea
               v-model="newDeckDesc"
               rows="3"
-              placeholder="Mô tả mục tiêu học tập của bộ thẻ này..."
+              placeholder="Mô tả nội dung hoặc mục tiêu của bộ thẻ..."
               class="px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/20 text-xs text-on-surface outline-none focus:border-primary resize-none"
             ></textarea>
           </div>
@@ -132,13 +129,13 @@
             :disabled="!newDeckName.trim()"
             class="px-5 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold disabled:opacity-50 hover:bg-primary-container transition-colors"
           >
-            Tạo Bộ Thẻ
+            Tạo bộ thẻ
           </button>
         </div>
       </div>
     </div>
 
-    <!-- ================= MODAL: EDIT DECK ================= -->
+    <!-- MODAL: EDIT DECK -->
     <div
       v-if="editingDeck"
       class="fixed inset-0 bg-on-surface/40 backdrop-blur-sm z-50 flex items-center justify-center p-4"
@@ -147,7 +144,7 @@
         <div class="flex items-center justify-between pb-2 border-b border-surface-container-high/40">
           <div class="flex items-center gap-2">
             <span class="material-symbols-outlined text-primary text-xl">edit</span>
-            <h2 class="font-bold text-base text-on-surface">Đổi Tên / Sửa Bộ Thẻ</h2>
+            <h2 class="font-bold text-base text-on-surface">Sửa thông tin bộ thẻ</h2>
           </div>
           <button @click="editingDeck = null" class="text-outline hover:text-on-surface">
             <span class="material-symbols-outlined text-lg">close</span>
@@ -186,13 +183,13 @@
             :disabled="!editDeckName.trim()"
             class="px-5 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold disabled:opacity-50 hover:bg-primary-container transition-colors"
           >
-            Lưu Thay Đổi
+            Lưu thay đổi
           </button>
         </div>
       </div>
     </div>
 
-    <!-- ================= MODAL: DELETE DECK CONFIRMATION ================= -->
+    <!-- MODAL: DELETE DECK CONFIRMATION -->
     <div
       v-if="deletingDeck"
       class="fixed inset-0 bg-on-surface/40 backdrop-blur-sm z-50 flex items-center justify-center p-4"
@@ -200,12 +197,12 @@
       <div class="bg-surface-container-lowest rounded-2xl p-6 max-w-md w-full border border-red-200 shadow-2xl flex flex-col gap-4">
         <div class="flex items-center gap-2 text-red-600">
           <span class="material-symbols-outlined text-2xl">warning</span>
-          <h2 class="font-bold text-base">Xác Nhận Xóa Bộ Thẻ</h2>
+          <h2 class="font-bold text-base">Xác nhận xóa bộ thẻ</h2>
         </div>
 
         <p class="text-xs text-on-surface-variant leading-relaxed">
           Bạn có chắc chắn muốn xóa bộ thẻ <strong>"{{ deletingDeck.name }}"</strong>?
-          Tất cả các thẻ và subdeck trực thuộc bộ thẻ này sẽ bị xóa hoàn toàn khỏi tài khoản của bạn.
+          Tất cả thẻ và bộ thẻ con trực thuộc sẽ bị xóa hoàn toàn khỏi tài khoản của bạn.
         </p>
 
         <div class="flex justify-end gap-2 pt-2 border-t border-surface-container-high/40">
@@ -219,13 +216,13 @@
             @click="submitDeleteDeck"
             class="px-5 py-2 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-700 transition-colors shadow-sm"
           >
-            Xác Nhận Xóa
+            Xác nhận xóa
           </button>
         </div>
       </div>
     </div>
 
-    <!-- ================= MODAL: ADD NEW CARD ================= -->
+    <!-- MODAL: ADD NEW CARD -->
     <div
       v-if="showAddCardModal"
       class="fixed inset-0 bg-on-surface/40 backdrop-blur-sm z-50 flex items-center justify-center p-4"
@@ -234,16 +231,15 @@
         <div class="flex items-center justify-between pb-2 border-b border-surface-container-high/40">
           <div class="flex items-center gap-2">
             <span class="material-symbols-outlined text-secondary text-2xl">note_add</span>
-            <h2 class="font-bold text-base text-on-surface">Thêm Thẻ Ghi Nhớ Mới</h2>
+            <h2 class="font-bold text-base text-on-surface">Thêm thẻ mới</h2>
           </div>
           <button @click="showAddCardModal = false" class="text-outline hover:text-on-surface">
             <span class="material-symbols-outlined text-lg">close</span>
           </button>
         </div>
 
-        <!-- Target Deck Selection -->
         <div class="flex flex-col gap-1 text-xs">
-          <label class="font-bold text-on-surface-variant">Chọn Bộ Thẻ Đích</label>
+          <label class="font-bold text-on-surface-variant">Chọn bộ thẻ đích</label>
           <select
             v-model="newCardDeckId"
             class="px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/20 text-xs font-semibold text-on-surface outline-none"
@@ -254,12 +250,11 @@
           </select>
         </div>
 
-        <!-- Notetype Selection -->
         <div class="flex flex-col gap-1 text-xs">
-          <label class="font-bold text-on-surface-variant">Loại Thẻ (Notetype)</label>
+          <label class="font-bold text-on-surface-variant">Mẫu thẻ</label>
           <select
             v-model="newCardNotetypeId"
-            @change="onNotetypeChange"
+            @change="initCardFields"
             class="px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/20 text-xs font-semibold text-on-surface outline-none"
           >
             <option v-for="nt in availableNotetypes" :key="nt.id" :value="nt.id">
@@ -268,9 +263,8 @@
           </select>
         </div>
 
-        <!-- Dynamic Fields Input based on Selected Notetype -->
         <div class="flex flex-col gap-3 py-2 border-t border-b border-surface-container-high/40">
-          <span class="text-xs font-bold text-outline uppercase">Nội Dung Các Trường (Fields)</span>
+          <span class="text-xs font-bold text-outline uppercase">Nội dung các trường</span>
           <div
             v-for="fld in currentNotetypeFields"
             :key="fld.name"
@@ -286,13 +280,12 @@
           </div>
         </div>
 
-        <!-- Tags Input -->
         <div class="flex flex-col gap-1 text-xs">
-          <label class="font-bold text-on-surface-variant">Thẻ phân loại (Tags, cách nhau bởi dấu cách)</label>
+          <label class="font-bold text-on-surface-variant">Nhãn phân loại (cách nhau bởi dấu cách)</label>
           <input
             v-model="newCardTags"
             type="text"
-            placeholder="vd: vocab n2 daily"
+            placeholder="Ví dụ: tu_vung n2 on_tap"
             class="px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/20 text-xs text-on-surface outline-none focus:border-primary"
           />
         </div>
@@ -308,13 +301,13 @@
             @click="submitCreateCard"
             class="px-5 py-2 rounded-xl bg-secondary text-white text-xs font-bold hover:bg-secondary/90 transition-colors shadow-sm"
           >
-            Tạo Thẻ
+            Tạo thẻ
           </button>
         </div>
       </div>
     </div>
 
-    <!-- ================= MODAL: IMPORT APKG ================= -->
+    <!-- MODAL: IMPORT APKG -->
     <div
       v-if="showImportModal"
       class="fixed inset-0 bg-on-surface/40 backdrop-blur-sm z-50 flex items-center justify-center p-4"
@@ -323,7 +316,7 @@
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
             <span class="material-symbols-outlined text-primary text-2xl">upload_file</span>
-            <h2 class="font-bold text-lg text-on-surface">Import Gói Anki (.apkg)</h2>
+            <h2 class="font-bold text-lg text-on-surface">Nhập gói Anki (.apkg)</h2>
           </div>
           <button @click="closeImportModal" class="text-outline hover:text-on-surface">
             <span class="material-symbols-outlined">close</span>
@@ -331,16 +324,15 @@
         </div>
 
         <p class="text-xs text-on-surface-variant">
-          Tải lên file gói Anki (.apkg). Toàn bộ bộ thẻ, subdeck, ghi chú, media ảnh/âm thanh và cấu hình sẽ được nạp riêng cho tài khoản của bạn.
+          Tải lên file Anki (.apkg hoặc .colpkg, bao gồm cả định dạng Anki 2.1b và bộ đề trắc nghiệm). Dữ liệu được lưu riêng hoàn toàn cho tài khoản của bạn.
         </p>
 
-        <!-- Drop area -->
         <div
           class="border-2 border-dashed border-outline-variant rounded-2xl p-8 text-center flex flex-col items-center justify-center gap-3 cursor-pointer hover:border-primary transition-colors bg-surface-container-low/30"
           @click="fileInput?.click()"
         >
           <span class="material-symbols-outlined text-4xl text-primary">cloud_upload</span>
-          <p class="text-xs font-bold text-on-surface">Nhấp để chọn file hoặc kéo thả file .apkg vào đây</p>
+          <p class="text-xs font-bold text-on-surface">Nhấp để chọn file .apkg từ máy tính</p>
           <span class="text-[11px] text-outline">Hỗ trợ .apkg và .colpkg lên đến 100MB</span>
           <input
             ref="fileInput"
@@ -351,7 +343,6 @@
           />
         </div>
 
-        <!-- Progress Bar if importing -->
         <div v-if="isImporting" class="flex flex-col gap-2">
           <div class="flex items-center justify-between text-xs font-semibold text-on-surface">
             <span>{{ importStatusText }}</span>
@@ -388,12 +379,10 @@ import type { DeckTree } from '../types';
 const deckStore = useDeckStore();
 const searchQuery = ref('');
 
-// Modals
 const showImportModal = ref(false);
 const showCreateModal = ref(false);
 const showAddCardModal = ref(false);
 
-// Deck Create / Edit / Delete states
 const newDeckName = ref('');
 const newDeckDesc = ref('');
 const editingDeck = ref<DeckTree | null>(null);
@@ -401,24 +390,37 @@ const editDeckName = ref('');
 const editDeckDesc = ref('');
 const deletingDeck = ref<DeckTree | null>(null);
 
-// Card Create states
 const availableNotetypes = ref<any[]>([]);
 const newCardDeckId = ref<number | null>(null);
 const newCardNotetypeId = ref<number | null>(null);
 const newCardFields = ref<Record<string, string>>({});
 const newCardTags = ref('');
 
-// Import state
 const fileInput = ref<HTMLInputElement | null>(null);
 const isImporting = ref(false);
 const importProgress = ref(0);
 const importStatusText = ref('');
 let pollInterval: any = null;
 
+function filterDeckTree(nodes: DeckTree[], q: string): DeckTree[] {
+  const out: DeckTree[] = [];
+  for (const n of nodes) {
+    const matchesSelf = n.name.toLowerCase().includes(q);
+    const matchingChildren = filterDeckTree(n.children || [], q);
+    if (matchesSelf || matchingChildren.length > 0) {
+      out.push({
+        ...n,
+        children: matchesSelf ? n.children : matchingChildren,
+      });
+    }
+  }
+  return out;
+}
+
 const filteredDecks = computed(() => {
-  if (!searchQuery.value) return deckStore.decks;
-  const q = searchQuery.value.toLowerCase();
-  return deckStore.decks.filter(d => d.name.toLowerCase().includes(q));
+  const q = searchQuery.value.trim().toLowerCase();
+  if (!q) return deckStore.decks;
+  return filterDeckTree(deckStore.decks, q);
 });
 
 const flatDecksList = computed(() => {
@@ -438,7 +440,7 @@ const flatDecksList = computed(() => {
 
 const currentNotetypeFields = computed(() => {
   if (!newCardNotetypeId.value) return [];
-  const nt = availableNotetypes.value.find(n => n.id === newCardNotetypeId.value);
+  const nt = availableNotetypes.value.find((n) => n.id === newCardNotetypeId.value);
   return nt ? nt.fields : [];
 });
 
@@ -446,7 +448,6 @@ onMounted(async () => {
   await deckStore.fetchDecks();
 });
 
-// Deck CRUD
 async function submitCreateDeck() {
   if (!newDeckName.value.trim()) return;
   try {
@@ -498,7 +499,6 @@ async function submitDeleteDeck() {
   }
 }
 
-// Card CRUD
 async function openAddCardModal() {
   try {
     const res = await api.get('/cards/notetypes/list');
@@ -511,13 +511,9 @@ async function openAddCardModal() {
       newCardDeckId.value = flatDecksList.value[0].id;
     }
     showAddCardModal.value = true;
-  } catch (err) {
-    alert('Không thể tải danh sách loại thẻ (Notetype).');
+  } catch {
+    alert('Không thể tải danh sách mẫu thẻ.');
   }
-}
-
-function onNotetypeChange() {
-  initCardFields();
 }
 
 function initCardFields() {
@@ -545,7 +541,6 @@ async function submitCreateCard() {
   }
 }
 
-// Import Handling
 function closeImportModal() {
   if (pollInterval) clearInterval(pollInterval);
   showImportModal.value = false;
@@ -569,7 +564,7 @@ async function handleFileUpload(e: any) {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
     const jobId = res.data.job_id;
-    importStatusText.value = 'Đang giải nén bộ thẻ và media...';
+    importStatusText.value = 'Đang giải nén bộ thẻ và hình ảnh...';
 
     pollInterval = setInterval(async () => {
       try {
@@ -578,7 +573,7 @@ async function handleFileUpload(e: any) {
         importProgress.value = data.progress_percent;
         if (data.status === 'completed') {
           clearInterval(pollInterval);
-          importStatusText.value = 'Nạp dữ liệu hoàn tất!';
+          importStatusText.value = 'Nhập dữ liệu hoàn tất!';
           await deckStore.fetchDecks();
           setTimeout(() => {
             closeImportModal();
@@ -587,13 +582,13 @@ async function handleFileUpload(e: any) {
           clearInterval(pollInterval);
           importStatusText.value = `Thất bại: ${data.error_message || 'Lỗi không xác định'}`;
         }
-      } catch (err) {
+      } catch {
         clearInterval(pollInterval);
       }
     }, 1000);
   } catch (err: any) {
     isImporting.value = false;
-    alert(err.response?.data?.detail || 'Import thất bại.');
+    alert(err.response?.data?.detail || 'Nhập file thất bại.');
   }
 }
 </script>

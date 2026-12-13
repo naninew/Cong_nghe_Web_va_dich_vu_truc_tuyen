@@ -136,26 +136,8 @@ def filter_kana(value: str) -> str:
 # Sound tags
 # ---------------------------------------------------------------------------
 def render_sound_tags(html_str: str, media_base_url: str = "/media") -> str:
-    """
-    Transform [sound:filename.mp3] into an audio button (filename safely escaped).
-    No inline JavaScript: the study page plays ``data-src`` via a delegated click handler.
-    """
-    if not html_str:
-        return ""
-
-    def replace_sound(match: re.Match) -> str:
-        filename = match.group(1).strip()
-        src = f"{media_base_url.rstrip('/')}/{quote(filename)}"
-        return (
-            f'<span class="anki-audio-player" data-sound="{html.escape(filename, quote=True)}">'
-            f'<button type="button" class="audio-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full '
-            f'bg-primary-fixed text-on-primary-fixed hover:bg-primary-fixed-dim transition-all text-xs font-semibold '
-            f'shadow-sm active:translate-y-0.5" data-src="{html.escape(src, quote=True)}">'
-            f'<span class="material-symbols-outlined text-sm leading-none">volume_up</span><span>Audio</span>'
-            f"</button></span>"
-        )
-
-    return re.sub(r"\[sound:(.*?)\]", replace_sound, html_str, flags=re.IGNORECASE)
+    """Strip [sound:...] tags so no audio controls are rendered on cards."""
+    return strip_sound_tags(html_str)
 
 
 def strip_sound_tags(html_str: str) -> str:

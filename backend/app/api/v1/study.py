@@ -64,12 +64,14 @@ async def answer_card(
 async def custom_increase_limit(
     req: CustomIncreaseRequest,
     user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ):
     """
-    Increases today's new card quota by requested amount (default +10).
+    Persistently increases today's new card quota by requested amount (default +10).
     Allows user to continue studying when daily limit is reached.
     """
-    new_bonus = StudyService.increase_daily_limit(
+    new_bonus = await StudyService.increase_daily_limit(
+        db=db,
         user_id=user.id,
         deck_id=req.deck_id,
         amount=req.amount,

@@ -1,28 +1,54 @@
 """
 Cards and Browser API Endpoints.
-Provides card browsing, search across note fields, lapsed card tracking, note editing, and SRS reset.
+Provides card browsing, Unicode-safe search across arbitrary note fields & tags,
+weak/lapsed card filtering, dynamic field schemas, note editing, and SRS reset.
 """
 
-from typing import List, Optional, Dict, Any
+import html as html_lib
+import json
+import re
+from typing import List, Optional, Dict
 import uuid
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy.orm import selectinload
-from sqlalchemy import func, or_, and_
+from sqlalchemy import func, or_, and_, cast, Text
 
 from ...db.session import get_db
 from ...models.user import User
 from ...models.deck import Deck
-from ...models.card import Card, Note, Revlog
-from ...models.notetype import Notetype, NotetypeField, NotetypeTemplate
+from ...models.card import Card, Note
+from ...models.notetype import Notetype
 from ...core.deps import get_current_user
 from ...services.deck_service import DeckService
+from ...services.study_service import StudyService
 from ...anki_core.template.renderer import TemplateRenderer
+from ...anki_core.search.query import SearchQueryParser
 
 router = APIRouter(prefix="/cards", tags=["cards"])
+
+_SOUND_RE = re.compile(r"\[sound:[^\]]*\]", re.IGNORECASE)
+_SCRIPT_STYLE_RE = re.compile(r"<(script|style).*?>.*?</\1>", re.DOTALL | re.IGNORECASE)
+_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _clean_preview(raw: str, max_len: int = 180) -> str:
+    if not raw:
+        return ""
+    text = _SOUND_RE.sub("", raw)
+    text = _SCRIPT_STYLE_RE.sub(" ", text)
+    if "<img" in text.lower() and not _TAG_RE.sub("", text).strip():
+        return "[Hình ảnh]"
+    text = re.sub(r"<(br|p|div|li)[^>]*>", " ", text, flags=re.IGNORECASE)
+    text = _TAG_RE.sub(" ", text)
+    text = html_lib.unescape(text)
+    text = re.sub(r"\s+", " ", text).strip()
+    if len(text) > max_len:
+        return text[: max_len - 1].rstrip() + "…"
+    return text
 
 
 class CardBrowseItem(BaseModel):
@@ -30,16 +56,20 @@ class CardBrowseItem(BaseModel):
     deck_id: int
     deck_name: str
     note_id: int
+    notetype_name: str
     ord: int
     type: int
     queue: int
+    state_key: str
     state_label: str
     due: int
     ivl: int
     factor: int
     reps: int
     lapses: int
+    field_order: List[str]
     fields: Dict[str, str]
+    field_previews: Dict[str, str]
     tags: List[str]
 
 
@@ -48,6 +78,7 @@ class CardBrowseResponse(BaseModel):
     page: int
     page_size: int
     total_pages: int
+    common_fields: List[str]
     items: List[CardBrowseItem]
 
 
@@ -64,6 +95,31 @@ class CardCreateRequest(BaseModel):
     tags: Optional[List[str]] = []
 
 
+def _escape_like(val: str) -> str:
+    """Escape SQL LIKE wildcards using '!' so backslashes remain literal in Postgres and SQLite."""
+    return val.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+
+
+def _text_match_condition(term: str):
+    """
+    Build a dialect-independent text match condition on Note.fields and Note.tags.
+    Also matches \\uXXXX JSON-escaped forms in case rows were serialized ASCII-escaped.
+    Uses ESCAPE '!' so literal backslashes in \\uXXXX match identically in PostgreSQL and SQLite.
+    """
+    safe_term = _escape_like(term)
+    pattern = f"%{safe_term}%"
+    conds = [
+        cast(Note.fields, Text).ilike(pattern, escape="!"),
+        cast(Note.tags, Text).ilike(pattern, escape="!"),
+    ]
+    ascii_escaped = json.dumps(term, ensure_ascii=True)[1:-1]
+    if ascii_escaped and ascii_escaped != term:
+        safe_ascii = _escape_like(ascii_escaped)
+        conds.append(cast(Note.fields, Text).ilike(f"%{safe_ascii}%", escape="!"))
+        conds.append(cast(Note.tags, Text).ilike(f"%{safe_ascii}%", escape="!"))
+    return or_(*conds)
+
+
 @router.get("/browse", response_model=CardBrowseResponse)
 async def browse_cards(
     deck_id: Optional[int] = Query(None),
@@ -76,10 +132,10 @@ async def browse_cards(
 ):
     """
     Search and filter user cards with pagination.
-    Supports filtering by deck (including all subdecks), card state (lapsed, due, new, etc.), and keyword search.
+    Supports filtering by deck (including all subdecks), card state, and keyword/Anki-query search.
+    Returns dynamic field schemas so every deck format renders accurately.
     """
-    now_ts = int(datetime.now(timezone.utc).timestamp())
-    today_days = now_ts // 86400
+    now_ts, today_days, _ = StudyService.get_day_timing()
 
     conditions = [Card.user_id == user.id]
 
@@ -88,12 +144,15 @@ async def browse_cards(
         conditions.append(Card.deck_id.in_(child_ids))
 
     if state == "lapsed":
-        conditions.append(Card.lapses > 0)
+        conditions.append(StudyService.weak_cards_condition(user.id))
     elif state == "due":
-        conditions.append(or_(
-            and_(Card.queue.in_([1, 3]), Card.due <= now_ts),
-            and_(Card.queue == 2, Card.due <= today_days),
-        ))
+        conditions.append(
+            or_(
+                and_(Card.queue == 1, Card.due <= now_ts),
+                and_(Card.queue == 3, Card.due <= today_days),
+                and_(Card.queue == 2, Card.due <= today_days),
+            )
+        )
     elif state == "learning":
         conditions.append(Card.queue.in_([1, 3]))
     elif state == "new":
@@ -101,97 +160,146 @@ async def browse_cards(
     elif state == "suspended":
         conditions.append(Card.queue == -1)
 
-    # Note text search filter
     note_join_needed = False
+    deck_join_needed = False
     if search and search.strip():
-        note_join_needed = True
-        pattern = f"%{search.strip()}%"
-        # Search in note fields or tags
-        # Note.fields is a JSON list of strings; in postgres can be cast to text
-        conditions.append(Note.fields.cast(db.bind.dialect.name == "postgresql" and func.text or str).ilike(pattern))
+        parsed = SearchQueryParser.parse(search.strip())
+        if parsed.is_due:
+            conditions.append(
+                or_(
+                    and_(Card.queue == 1, Card.due <= now_ts),
+                    and_(Card.queue == 3, Card.due <= today_days),
+                    and_(Card.queue == 2, Card.due <= today_days),
+                )
+            )
+        if parsed.is_new:
+            conditions.append(Card.queue == 0)
+        if parsed.is_learn:
+            conditions.append(Card.queue.in_([1, 3]))
+        if parsed.is_review:
+            conditions.append(Card.queue == 2)
+        if parsed.is_suspended is True:
+            conditions.append(Card.queue == -1)
+        elif parsed.is_suspended is False:
+            conditions.append(Card.queue != -1)
+        if parsed.flag is not None:
+            conditions.append(Card.flags == parsed.flag)
 
-    # Total count query
-    count_stmt = select(func.count(Card.id)).where(and_(*conditions))
+        for dname in parsed.deck_names:
+            deck_join_needed = True
+            conditions.append(Deck.name.ilike(f"%{dname}%"))
+
+        for tag in parsed.tags:
+            note_join_needed = True
+            conditions.append(cast(Note.tags, Text).ilike(f"%{tag}%"))
+
+        for term in parsed.text_terms:
+            note_join_needed = True
+            conditions.append(_text_match_condition(term))
+
+    count_stmt = select(func.count(Card.id))
     if note_join_needed:
         count_stmt = count_stmt.join(Card.note)
-    total_res = await db.execute(count_stmt)
-    total = total_res.scalar() or 0
+    if deck_join_needed:
+        count_stmt = count_stmt.join(Card.deck)
+    count_stmt = count_stmt.where(and_(*conditions))
+    total = (await db.execute(count_stmt)).scalar() or 0
 
-    # Paged query
-    stmt = (
-        select(Card)
-        .options(
-            selectinload(Card.deck),
-            selectinload(Card.note).selectinload(Note.notetype).selectinload(Notetype.fields),
-        )
-        .where(and_(*conditions))
+    stmt = select(Card).options(
+        selectinload(Card.deck),
+        selectinload(Card.note).selectinload(Note.notetype).selectinload(Notetype.fields),
     )
     if note_join_needed:
         stmt = stmt.join(Card.note)
+    if deck_join_needed:
+        stmt = stmt.join(Card.deck)
+    stmt = stmt.where(and_(*conditions))
 
-    # Order by lapses descending if lapsed, else id
     if state == "lapsed":
         stmt = stmt.order_by(Card.lapses.desc(), Card.id)
     else:
         stmt = stmt.order_by(Card.id)
 
     stmt = stmt.offset((page - 1) * page_size).limit(page_size)
-    cards_res = await db.execute(stmt)
-    cards = cards_res.scalars().all()
+    cards = (await db.execute(stmt)).scalars().all()
 
     items: List[CardBrowseItem] = []
+    seen_field_signatures: List[tuple] = []
+
     for c in cards:
         note = c.note
         notetype = note.notetype if note else None
 
         fields_dict: Dict[str, str] = {}
+        previews_dict: Dict[str, str] = {}
+        field_order: List[str] = []
+
         if notetype and notetype.fields:
             ordered_f = sorted(notetype.fields, key=lambda f: f.ord)
             for idx, fld in enumerate(ordered_f):
                 val = note.fields[idx] if note and idx < len(note.fields) else ""
+                field_order.append(fld.name)
                 fields_dict[fld.name] = val
+                previews_dict[fld.name] = _clean_preview(val)
         elif note and note.fields:
             for idx, val in enumerate(note.fields):
-                fields_dict[f"Field_{idx}"] = val
+                fname = f"Trường {idx + 1}"
+                field_order.append(fname)
+                fields_dict[fname] = val
+                previews_dict[fname] = _clean_preview(val)
 
-        # State label
+        if field_order:
+            seen_field_signatures.append(tuple(field_order))
+
         if c.queue == -1:
-            state_lbl = "Suspended"
+            state_key, state_lbl = "suspended", "Tạm dừng"
         elif c.queue == 0:
-            state_lbl = "New"
+            state_key, state_lbl = "new", "Mới"
         elif c.queue in (1, 3):
-            state_lbl = "Learning"
+            state_key, state_lbl = "learning", "Đang học"
         elif c.queue == 2:
-            state_lbl = "Due" if c.due <= today_days else "Review"
+            if c.due <= today_days:
+                state_key, state_lbl = "due", "Đến hạn"
+            else:
+                state_key, state_lbl = "review", "Ôn tập"
         else:
-            state_lbl = "Buried"
+            state_key, state_lbl = "buried", "Ẩn tạm"
 
         items.append(
             CardBrowseItem(
                 id=c.id,
                 deck_id=c.deck_id,
-                deck_name=c.deck.name if c.deck else "Default",
+                deck_name=c.deck.name if c.deck else "Mặc định",
                 note_id=c.note_id,
+                notetype_name=notetype.name if notetype else "Cơ bản",
                 ord=c.ord,
                 type=c.type,
                 queue=c.queue,
+                state_key=state_key,
                 state_label=state_lbl,
                 due=c.due,
                 ivl=c.ivl,
                 factor=c.factor,
                 reps=c.reps,
                 lapses=c.lapses,
+                field_order=field_order,
                 fields=fields_dict,
+                field_previews=previews_dict,
                 tags=note.tags if note and note.tags else [],
             )
         )
 
-    total_pages = (total + page_size - 1) // page_size if page_size > 0 else 1
+    common_fields: List[str] = []
+    if seen_field_signatures and len(set(seen_field_signatures)) == 1:
+        common_fields = list(seen_field_signatures[0])
+
+    total_pages = max(1, (total + page_size - 1) // page_size) if page_size > 0 else 1
     return CardBrowseResponse(
         total=total,
         page=page,
         page_size=page_size,
         total_pages=total_pages,
+        common_fields=common_fields,
         items=items,
     )
 
@@ -216,7 +324,7 @@ async def get_card_detail(
     res = await db.execute(stmt)
     card = res.scalars().first()
     if not card:
-        raise HTTPException(status_code=404, detail="Card not found")
+        raise HTTPException(status_code=404, detail="Không tìm thấy thẻ.")
 
     note = card.note
     notetype = note.notetype
@@ -227,7 +335,11 @@ async def get_card_detail(
         val = note.fields[idx] if idx < len(note.fields) else ""
         fields_dict[fld.name] = val
 
-    template = notetype.templates[card.ord] if notetype and card.ord < len(notetype.templates) else (notetype.templates[0] if notetype and notetype.templates else None)
+    template = (
+        notetype.templates[card.ord]
+        if notetype and card.ord < len(notetype.templates)
+        else (notetype.templates[0] if notetype and notetype.templates else None)
+    )
     renderer = TemplateRenderer(media_base_url=f"/media/{user.id}")
     rendered = renderer.render_card(
         qfmt=template.qfmt if template else "{{Front}}",
@@ -253,7 +365,8 @@ async def get_card_detail(
     return {
         "id": card.id,
         "deck_id": card.deck_id,
-        "deck_name": card.deck.name if card.deck else "Default",
+        "deck_name": card.deck.name if card.deck else "Mặc định",
+        "notetype_name": notetype.name if notetype else "Cơ bản",
         "note_id": card.note_id,
         "ord": card.ord,
         "type": card.type,
@@ -288,7 +401,7 @@ async def update_card(
     res = await db.execute(stmt)
     card = res.scalars().first()
     if not card:
-        raise HTTPException(status_code=404, detail="Card not found")
+        raise HTTPException(status_code=404, detail="Không tìm thấy thẻ.")
 
     note = card.note
     if req.fields and note:
@@ -311,7 +424,7 @@ async def update_card(
             card.queue = 0 if card.type == 0 else (2 if card.type == 2 else 1)
 
     await db.commit()
-    return {"success": True, "message": "Card updated successfully"}
+    return {"success": True, "message": "Cập nhật thẻ thành công."}
 
 
 @router.post("/{card_id}/reset")
@@ -325,7 +438,7 @@ async def reset_card_progress(
     res = await db.execute(stmt)
     card = res.scalars().first()
     if not card:
-        raise HTTPException(status_code=404, detail="Card not found")
+        raise HTTPException(status_code=404, detail="Không tìm thấy thẻ.")
 
     card.type = 0
     card.queue = 0
@@ -339,7 +452,7 @@ async def reset_card_progress(
     card.fsrs_difficulty = None
 
     await db.commit()
-    return {"success": True, "message": "Card progress reset to New successfully"}
+    return {"success": True, "message": "Đã đặt lại tiến độ thẻ về Mới."}
 
 
 @router.get("/notetypes/list")
@@ -383,14 +496,11 @@ async def create_card_and_note(
     db: AsyncSession = Depends(get_db),
 ):
     """Create a new note with cards across all its templates in the specified deck."""
-    # 1. Verify deck belongs to user
     d_stmt = select(Deck).where(Deck.id == req.deck_id, Deck.user_id == user.id)
-    d_res = await db.execute(d_stmt)
-    deck = d_res.scalars().first()
+    deck = (await db.execute(d_stmt)).scalars().first()
     if not deck:
-        raise HTTPException(status_code=404, detail="Deck not found")
+        raise HTTPException(status_code=404, detail="Không tìm thấy bộ thẻ.")
 
-    # 2. Verify notetype belongs to user
     nt_stmt = (
         select(Notetype)
         .options(
@@ -399,17 +509,12 @@ async def create_card_and_note(
         )
         .where(Notetype.id == req.notetype_id, Notetype.user_id == user.id)
     )
-    nt_res = await db.execute(nt_stmt)
-    notetype = nt_res.scalars().first()
+    notetype = (await db.execute(nt_stmt)).scalars().first()
     if notetype is None:
-        raise HTTPException(status_code=404, detail="Notetype not found")
+        raise HTTPException(status_code=404, detail="Không tìm thấy loại thẻ.")
 
-    # 3. Build ordered fields array
     ordered_f = sorted(notetype.fields, key=lambda f: f.ord)
-    note_fields_arr = []
-    for f in ordered_f:
-        val = req.fields.get(f.name, "")
-        note_fields_arr.append(val)
+    note_fields_arr = [req.fields.get(f.name, "") for f in ordered_f]
 
     note_id = int(str(uuid.uuid4().int)[:13])
     note = Note(
@@ -424,7 +529,6 @@ async def create_card_and_note(
     )
     db.add(note)
 
-    # 4. Create a Card for each template
     created_cards = []
     for tmpl in notetype.templates:
         card_id = int(str(uuid.uuid4().int)[:13])
@@ -434,8 +538,8 @@ async def create_card_and_note(
             note_id=note.id,
             deck_id=deck.id,
             ord=tmpl.ord,
-            type=0,  # New
-            queue=0, # New
+            type=0,
+            queue=0,
             due=0,
             ivl=0,
             factor=2500,
@@ -451,7 +555,7 @@ async def create_card_and_note(
         "success": True,
         "note_id": note_id,
         "created_cards": created_cards,
-        "message": f"Successfully created note with {len(created_cards)} cards",
+        "message": f"Đã tạo ghi chú mới với {len(created_cards)} thẻ.",
     }
 
 
@@ -467,10 +571,9 @@ async def delete_card(
         .options(selectinload(Card.note).selectinload(Note.cards))
         .where(Card.id == card_id, Card.user_id == user.id)
     )
-    res = await db.execute(stmt)
-    card = res.scalars().first()
+    card = (await db.execute(stmt)).scalars().first()
     if not card:
-        raise HTTPException(status_code=404, detail="Card not found")
+        raise HTTPException(status_code=404, detail="Không tìm thấy thẻ.")
 
     parent_note = card.note
     await db.delete(card)
@@ -479,4 +582,4 @@ async def delete_card(
         await db.delete(parent_note)
 
     await db.commit()
-    return {"success": True, "message": "Card deleted successfully"}
+    return {"success": True, "message": "Đã xóa thẻ thành công."}

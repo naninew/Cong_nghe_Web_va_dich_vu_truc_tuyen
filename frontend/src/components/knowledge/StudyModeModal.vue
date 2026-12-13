@@ -5,12 +5,11 @@
     @click.self="close"
   >
     <div class="bg-surface-container-lowest rounded-2xl p-6 max-w-lg w-full border border-outline-variant/30 shadow-2xl flex flex-col gap-5">
-      <!-- Header -->
       <div class="flex items-start justify-between gap-3">
         <div class="flex items-center gap-3">
           <span class="material-symbols-outlined text-primary text-2xl">school</span>
           <div>
-            <h2 class="font-bold text-base text-on-surface">Chọn Cách Học</h2>
+            <h2 class="font-bold text-base text-on-surface">Chọn phương thức học</h2>
             <p class="text-xs text-on-surface-variant mt-0.5 truncate max-w-[280px]">{{ deckName }}</p>
           </div>
         </div>
@@ -19,59 +18,52 @@
         </button>
       </div>
 
-      <!-- Mode options -->
       <div class="flex flex-col gap-3">
-        <!-- Classic SRS -->
         <button
           @click="select('srs')"
-          class="flex items-start gap-3 p-4 rounded-2xl bg-surface-container-low border-2 border-outline-variant/20 hover:border-primary/50 transition-all text-left"
+          class="flex items-start gap-3 p-4 rounded-2xl border-2 transition-all text-left"
+          :class="pendingMode === 'srs' ? 'bg-primary-fixed/20 border-primary' : 'bg-surface-container-low border-outline-variant/20 hover:border-primary/50'"
         >
           <span class="material-symbols-outlined text-2xl text-on-surface-variant mt-0.5">format_list_numbered</span>
           <div class="min-w-0">
-            <p class="text-sm font-bold text-on-surface">Học Truyền Thống (SRS)</p>
+            <p class="text-sm font-bold text-on-surface">Học theo lịch ngắt quãng chuẩn Anki</p>
             <p class="text-xs text-on-surface-variant mt-1 leading-relaxed">
-              Học theo đúng thứ tự sẵn có của bộ thẻ: thẻ đang học → thẻ đến hạn ôn → thẻ mới,
-              đúng lịch lặp lại ngắt quãng (Anki / FSRS).
+              Ưu tiên thẻ đang học, tiếp đến thẻ đến hạn ôn hôm nay và thẻ mới theo đúng hạn mức đã cài đặt của bộ thẻ.
             </p>
           </div>
         </button>
 
-        <!-- Knowledge network -->
         <button
           @click="select('knowledge')"
-          class="flex items-start gap-3 p-4 rounded-2xl bg-surface-container-low border-2 border-outline-variant/20 hover:border-primary/50 transition-all text-left"
+          class="flex items-start gap-3 p-4 rounded-2xl border-2 transition-all text-left"
+          :class="pendingMode === 'knowledge' ? 'bg-primary-fixed/20 border-primary' : 'bg-surface-container-low border-outline-variant/20 hover:border-primary/50'"
         >
           <span class="material-symbols-outlined text-2xl text-primary mt-0.5">hub</span>
           <div class="min-w-0">
-            <p class="text-sm font-bold text-on-surface">Học Theo Mạng Tri Thức</p>
+            <p class="text-sm font-bold text-on-surface">Học theo Mạng tri thức</p>
             <p class="text-xs text-on-surface-variant mt-1 leading-relaxed">
-              Thẻ mới sẽ được chọn theo mối liên quan ngữ nghĩa: bạn học thẻ nào thì thẻ gần
-              giống nhất sẽ tới trước. Thẻ đang học và thẻ đến hạn ôn vẫn giữ nguyên lịch SRS.
+              Thẻ mới được sắp xếp theo độ liên quan ngữ nghĩa với những thẻ bạn vừa học; thẻ đang học và đến hạn ôn vẫn giữ đúng lịch lặp lại.
             </p>
             <p v-if="!networkReady" class="text-[11px] text-amber-700 mt-1.5 font-semibold">
-              Chưa xây dựng mạng tri thức cho bộ thẻ này - hãy vào trang Mạng Tri Thức để dựng trước.
+              Chưa xây dựng Mạng tri thức cho bộ thẻ này — hãy vào mục Mạng tri thức để khởi tạo trước.
             </p>
           </div>
         </button>
       </div>
 
-      <!-- Image warning -->
       <div
         v-if="pendingMode === 'knowledge' && hasImages"
         class="flex items-start gap-3 p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900"
       >
         <span class="material-symbols-outlined text-xl shrink-0">warning</span>
         <div class="text-xs leading-relaxed">
-          <p class="font-bold">Bộ thẻ này có thẻ chứa hình ảnh.</p>
+          <p class="font-bold">Bộ thẻ này có chứa hình ảnh.</p>
           <p class="mt-1">
-            Mô hình ngữ nghĩa BGE-M3 chỉ hiểu chữ viết, nên các thẻ mà nghĩa được nằm trong hình
-            sẽ không được phân tích đầy đủ. Bạn vẫn có thể dùng tính năng này, nhưng các liên kết
-            liên quan có thể kém chính xác hơn.
+            Mô hình ngữ nghĩa chỉ phân tích phần nội dung chữ, nên các thẻ dùng hình ảnh để minh họa nghĩa sẽ có ít liên kết hơn.
           </p>
         </div>
       </div>
 
-      <!-- Actions -->
       <div class="flex justify-end gap-2 pt-1 border-t border-surface-container-high/40">
         <button
           @click="close"
@@ -84,7 +76,7 @@
           :disabled="!pendingMode || (pendingMode === 'knowledge' && !networkReady)"
           class="px-5 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold disabled:opacity-50 hover:bg-primary-container transition-colors shadow-sm"
         >
-          {{ pendingMode === 'knowledge' ? 'Bắt Đầu Học' : 'Bắt Đầu Học' }}
+          Bắt đầu học
         </button>
       </div>
     </div>
@@ -92,7 +84,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useKnowledgeStore } from '../../stores/knowledge';
 
@@ -119,11 +111,6 @@ const pendingMode = ref<'srs' | 'knowledge' | null>(null);
 const hasImages = ref(false);
 const networkReady = ref(false);
 
-const eligibility = computed(() => knowledgeStore.eligibility);
-
-// Load the eligibility of the deck when the modal opens.
-// `immediate` is required because the parent mounts this component with `show=true`
-// (v-if), so the watcher would otherwise never fire on the first open.
 watch(
   () => props.show,
   async (isOpen) => {

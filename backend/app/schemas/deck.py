@@ -12,6 +12,16 @@ class DeckCountSchema(BaseModel):
     due: int = 0
 
 
+class DeckGoalSummary(BaseModel):
+    new_per_day: int = 20
+    reviews_per_day: int = 200
+    new_done_today: int = 0
+    review_done_today: int = 0
+    extra_new_today: int = 0
+    fsrs_enabled: bool = True
+    is_custom_config: bool = False
+
+
 class DeckTreeResponse(BaseModel):
     id: int
     name: str
@@ -19,6 +29,8 @@ class DeckTreeResponse(BaseModel):
     is_collapsed: bool = False
     total_cards: int = 0
     counts: DeckCountSchema = DeckCountSchema()
+    raw_counts: DeckCountSchema = DeckCountSchema()
+    daily_goal: DeckGoalSummary = DeckGoalSummary()
     children: List["DeckTreeResponse"] = []
 
     class Config:
