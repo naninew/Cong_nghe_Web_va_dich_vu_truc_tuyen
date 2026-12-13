@@ -292,16 +292,25 @@
             class="relative rounded-2xl p-4 sm:p-5 flex flex-col justify-between transition-all cursor-pointer border-2"
             :class="getOptionClass(opt.key)"
           >
-            <div class="flex items-start gap-3">
-              <span
-                class="w-8 h-8 rounded-xl flex items-center justify-center font-bold text-sm shrink-0"
-                :class="getKeyBadgeClass(opt.key)"
-              >
-                {{ opt.key }}
-              </span>
-              <span class="font-bold text-sm sm:text-base text-on-surface leading-snug">
-                {{ opt.label }}
-              </span>
+            <div class="flex flex-col gap-2">
+              <div class="flex items-start gap-3">
+                <span
+                  class="w-8 h-8 rounded-xl flex items-center justify-center font-bold text-sm shrink-0"
+                  :class="getKeyBadgeClass(opt.key)"
+                >
+                  {{ opt.key }}
+                </span>
+                <span class="font-bold text-sm sm:text-base text-on-surface leading-snug">
+                  {{ opt.label }}
+                </span>
+              </div>
+              <img
+                v-if="opt.image_url"
+                :src="opt.image_url"
+                :alt="`Hình minh họa phương án ${opt.key}`"
+                class="max-h-32 w-auto rounded-lg object-contain border border-outline-variant/20"
+                loading="lazy"
+              />
             </div>
 
             <div class="mt-3 pt-2 border-t border-surface-container-high/40 flex items-center justify-between text-outline text-[11px] font-mono">

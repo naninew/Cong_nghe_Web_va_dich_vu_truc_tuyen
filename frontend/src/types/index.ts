@@ -65,6 +65,7 @@ export interface CardRenderedView {
 export interface QuizOption {
   key: string;
   label: string;
+  image_url?: string | null;
 }
 
 export interface CleanCardView {

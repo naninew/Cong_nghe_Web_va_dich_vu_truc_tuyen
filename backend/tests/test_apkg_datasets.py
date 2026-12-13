@@ -117,6 +117,10 @@ async def test_import_strips_audio_and_supports_all_formats_in_db():
 def test_apkg_exporter_roundtrip_with_importer():
     with tempfile.TemporaryDirectory() as td:
         out_path = os.path.join(td, "roundtrip.apkg")
+        media_dir = os.path.join(td, "media")
+        os.makedirs(media_dir)
+        with open(os.path.join(media_dir, "pic.png"), "wb") as f:
+            f.write(b"\x89PNG\r\n\x1a\nfake")
         exp = ApkgExporter(out_path)
         exp.export(
             decks=[{"id": 10, "name": "Test::Sub", "description": "desc"}],
@@ -129,10 +133,14 @@ def test_apkg_exporter_roundtrip_with_importer():
                     "templates": [{"name": "T1", "qfmt": "{{A}}", "afmt": "{{B}} {{C}}"}],
                 }
             ],
-            notes=[{"id": 30, "notetype_id": 20, "guid": "g1", "fields": ["q", "a", "hint"], "tags": ["t1"]}],
+            notes=[{"id": 30, "notetype_id": 20, "guid": "g1", "fields": ['q <img src="pic.png">', "a", "hint"], "tags": ["t1"]}],
             cards=[{"id": 40, "note_id": 30, "deck_id": 10, "ord": 0, "type": 0, "queue": 0, "due": 0, "interval": 0, "factor": 2500, "reps": 0, "lapses": 0}],
+            media_dir=media_dir,
         )
         with ApkgImporter(out_path) as imp:
             meta = imp.get_metadata()
             assert meta.total_cards_count == 1
             assert [f.name for f in meta.notetypes[0].fields] == ["A", "B", "C"]
+            with tempfile.TemporaryDirectory() as media_out:
+                assert imp.extract_media_files(media_out, skip_audio=True) == 1
+                assert os.listdir(media_out) == ["pic.png"]

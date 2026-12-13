@@ -77,13 +77,32 @@ def _extract_image_url(fields: List[str], user_id: str, media_dir: str) -> Optio
     return None
 
 
-def _detect_mcq_fields(field_map: Dict[str, str]) -> Optional[Dict[str, Any]]:
+def _extract_field_image_url(field_html: str, user_id: str, media_dir: str) -> Optional[str]:
+    """Resolve the first <img src> of one field to a /media URL (only if the file exists)."""
+    if not field_html:
+        return None
+    return _extract_image_url([field_html], user_id, media_dir)
+
+
+def _detect_mcq_fields(
+    field_map: Dict[str, str],
+    user_id: Optional[str] = None,
+    media_dir: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
     """
     Detect MCQ card schemas dynamically:
     - (AnkiVN) GPLX B2: id, answer, question, a, b, c, d, notes
     - (Anki 2.1b) GPLX A/A1: Câu, Câu hỏi, Hình ảnh, Đáp án A..D, Đáp án đúng, Chương
     - Generic MCQ: Question + OptionA..D + Answer
+
+    When ``user_id`` and ``media_dir`` are given, each option also carries the
+    image referenced inside its own field (if any).
     """
+    def _option_image(raw_html: str) -> Optional[str]:
+        if not user_id or not media_dir:
+            return None
+        return _extract_field_image_url(raw_html, user_id, media_dir)
+
     q_text = ""
     for key in ("question", "câu hỏi", "cau hoi", "prompt"):
         if field_map.get(key):
@@ -102,10 +121,12 @@ def _detect_mcq_fields(field_map: Dict[str, str]) -> Optional[Dict[str, Any]]:
     for letter, aliases in opt_keys_sets:
         for alias in aliases:
             if field_map.get(alias):
-                cleaned = _clean_html_text(field_map[alias])
-                if cleaned:
+                raw_opt = field_map[alias]
+                cleaned = _clean_html_text(raw_opt)
+                opt_img = _option_image(raw_opt)
+                if cleaned or opt_img:
                     # Strip redundant "1. " or "A. " prefix only if needed? Keep clean readable label
-                    options.append(QuizOption(key=letter, label=cleaned))
+                    options.append(QuizOption(key=letter, label=cleaned, image_url=opt_img))
                 break
 
     if len(options) < 2:
@@ -223,7 +244,7 @@ class StudyService:
         image_url = _extract_image_url(fields, user_id, media_dir)
 
         # Check MCQ schema first (e.g. GPLX B2, GPLX A1)
-        mcq = _detect_mcq_fields(field_map)
+        mcq = _detect_mcq_fields(field_map, user_id, media_dir)
         if mcq:
             correct_opt = next(
                 (o for o in mcq["options"] if o.key == mcq["correct_key"]),

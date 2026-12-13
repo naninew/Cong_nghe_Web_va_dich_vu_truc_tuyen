@@ -21,6 +21,7 @@ from ...schemas.study import ImportJobStatusResponse
 from ...services.import_service import ImportService
 from ...anki_core.exporter import ApkgExporter
 from ...core.deps import get_current_user
+from ...core.config import settings
 
 router = APIRouter(prefix="/import-export", tags=["import-export"])
 
@@ -136,7 +137,13 @@ async def export_deck_apkg(
         for c in cards
     ]
 
-    exporter.export(decks_data, notetypes_data, notes_data, cards_data)
+    exporter.export(
+        decks_data,
+        notetypes_data,
+        notes_data,
+        cards_data,
+        media_dir=os.path.join(settings.MEDIA_DIR, user.id),
+    )
 
     safe_name = "".join(c for c in deck.name if c.isalnum() or c in (" ", "_", "-")).strip()
     return FileResponse(temp_out, filename=f"{safe_name}.apkg", media_type="application/octet-stream")

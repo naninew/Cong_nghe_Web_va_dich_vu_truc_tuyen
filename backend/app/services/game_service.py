@@ -71,7 +71,7 @@ def _extract_card_info(
 
     # Check native MCQ only when user didn't pick custom fields
     if not question_field and not answer_field:
-        mcq = _detect_mcq_fields(fields_by_name)
+        mcq = _detect_mcq_fields(fields_by_name, user_id, settings.MEDIA_DIR)
         if mcq:
             correct_opt = next(
                 (o for o in mcq["options"] if o.key == mcq["correct_key"]),

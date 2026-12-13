@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 class QuizOption(BaseModel):
     key: str  # "A", "B", "C", "D"
     label: str
+    image_url: Optional[str] = None
 
 
 # --- Card Schemas ---

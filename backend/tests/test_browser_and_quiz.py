@@ -141,3 +141,32 @@ def test_weighted_quiz_xp_formula():
     _, xp_new_slow, _ = compute_quiz_xp(0, 2500, 0, 12000, 1, "classic")
     _, xp_lapsed_fast_blitz, _ = compute_quiz_xp(3, 1800, 2, 1500, 4, "speed_blitz")
     assert xp_lapsed_fast_blitz > xp_new_slow
+
+
+def test_mcq_options_carry_their_own_image():
+    import os
+    import tempfile
+    from app.services.study_service import _detect_mcq_fields
+
+    with tempfile.TemporaryDirectory() as media_dir:
+        user_id = "u1"
+        os.makedirs(os.path.join(media_dir, user_id))
+        with open(os.path.join(media_dir, user_id, "opt_b.png"), "wb") as f:
+            f.write(b"img")
+
+        mcq = _detect_mcq_fields(
+            {
+                "question": "Câu hỏi?",
+                "a": "Đáp án A",
+                "b": 'Đáp án B <img src="opt_b.png">',
+                "c": 'Đáp án C <img src="missing.png">',
+                "đáp án đúng": "B",
+            },
+            user_id,
+            media_dir,
+        )
+        assert mcq is not None
+        by_key = {o.key: o for o in mcq["options"]}
+        assert by_key["A"].image_url is None
+        assert by_key["B"].image_url == f"/media/{user_id}/opt_b.png"
+        assert by_key["C"].image_url is None  # referenced file does not exist
