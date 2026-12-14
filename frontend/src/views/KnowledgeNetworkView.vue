@@ -29,7 +29,7 @@
 
         <router-link
           v-if="activeDeckId && hasGraph"
-          :to="`/study?deck_id=${activeDeckId}&mode=knowledge`"
+          :to="`/study?deck_id=${activeDeckId}&mode=knowledge&filter_mode=new_only`"
           class="inline-flex items-center gap-1.5 rounded-xl bg-primary hover:bg-indigo-700 px-4 py-2 text-sm font-bold text-white shadow-xs"
         >
           <span class="material-symbols-outlined text-[18px]" aria-hidden="true">play_arrow</span>
@@ -96,11 +96,18 @@
 
     <!-- Graph Canvas (70-75% width) + Analysis Panel -->
     <div v-else class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-      <div class="lg:col-span-8 h-[540px] lg:h-[620px] rounded-2xl border border-slate-200/80 bg-white p-3 shadow-xs">
+      <div class="lg:col-span-8 h-[560px] lg:h-[640px] rounded-2xl border border-slate-200/80 bg-white p-3 shadow-xs">
         <KnowledgeGraph
-          :graph="knowledgeStore.graph"
+          ref="graphRef"
+          :graph="displayedGraph"
           :loading="knowledgeStore.isLoadingGraph"
+          :selected-cluster-id="selectedClusterId"
+          :is-cluster-focus="viewScope === 'cluster' && selectedClusterId !== null"
+          :active-cluster-name="activeClusterLabel"
+          :total-network-nodes="knowledgeStore.graph?.nodes.length || 0"
           @select-node="selectedNode = $event"
+          @clear-cluster="selectedClusterId = null"
+          @toggle-scope="toggleViewScope"
         />
       </div>
 
@@ -122,9 +129,56 @@
           </p>
         </div>
 
+        <!-- AI Next Learning Path Card -->
+        <div
+          v-if="aiRecommendations.length"
+          class="rounded-2xl border border-indigo-200/80 bg-white p-4 space-y-3 shadow-xs"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">route</span>
+              <h2 class="text-sm font-bold text-slate-900">AI đề xuất học tiếp</h2>
+            </div>
+            <span class="text-[11px] font-semibold text-primary">Tương đồng BGE-M3</span>
+          </div>
+
+          <div class="space-y-2">
+            <button
+              v-for="step in aiRecommendations"
+              :key="`${step.from.id}-${step.to.id}`"
+              type="button"
+              @click="focusRecommendation(step)"
+              class="w-full text-left rounded-xl border border-slate-100 bg-slate-50/70 hover:border-indigo-200 hover:bg-indigo-50/40 p-2.5 transition-colors cursor-pointer space-y-1"
+            >
+              <div class="flex items-center justify-between gap-2 text-[11px]">
+                <span class="text-slate-500 truncate">
+                  Từ: <strong class="text-slate-700">{{ step.from.label }}</strong>
+                </span>
+                <span class="shrink-0 rounded-full bg-indigo-100 px-2 py-0.5 font-bold text-primary">
+                  {{ step.similarity.toFixed(2) }}
+                </span>
+              </div>
+              <div class="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                <span class="material-symbols-outlined text-[15px] text-primary shrink-0" aria-hidden="true">arrow_forward</span>
+                <span class="truncate">{{ step.to.label }}</span>
+              </div>
+            </button>
+          </div>
+        </div>
+
         <!-- Compact Analysis Summary -->
         <div class="rounded-2xl border border-slate-200/80 bg-white p-4 space-y-3 shadow-xs">
-          <h2 class="text-sm font-bold text-slate-900">Phân tích cụm chủ đề</h2>
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-sm font-bold text-slate-900">Phân tích cụm chủ đề</h2>
+            <button
+              v-if="viewScope === 'cluster' && (knowledgeStore.graph?.nodes.length || 0) > 75"
+              type="button"
+              @click="viewScope = 'full'; selectedClusterId = null"
+              class="text-[11px] font-bold text-primary hover:underline cursor-pointer"
+            >
+              Xem toàn bộ
+            </button>
+          </div>
 
           <div v-if="knowledgeStore.graph" class="grid grid-cols-3 gap-2 text-center">
             <div class="rounded-xl bg-slate-50 p-2.5">
@@ -141,17 +195,24 @@
             </div>
           </div>
 
-          <div v-if="knowledgeStore.analysis?.clusters?.length" class="space-y-2 pt-1 max-h-72 overflow-y-auto">
-            <div
-              v-for="cluster in knowledgeStore.analysis.clusters.slice(0, 8)"
+          <div v-if="knowledgeStore.analysis?.clusters?.length" class="space-y-1.5 pt-1 max-h-64 overflow-y-auto pr-0.5">
+            <button
+              v-for="cluster in knowledgeStore.analysis.clusters.slice(0, 12)"
               :key="cluster.id"
-              class="rounded-xl border border-slate-100 bg-slate-50/60 px-3 py-2 text-xs"
+              type="button"
+              @click="toggleCluster(cluster.id)"
+              class="w-full text-left rounded-xl border px-3 py-2 text-xs transition-colors cursor-pointer"
+              :class="
+                viewScope === 'cluster' && selectedClusterId === cluster.id
+                  ? 'border-primary bg-indigo-50/80'
+                  : 'border-slate-100 bg-slate-50/60 hover:border-indigo-200 hover:bg-indigo-50/30'
+              "
             >
-              <div class="flex items-center justify-between font-bold text-slate-800">
+              <div class="flex items-center justify-between gap-2 font-bold text-slate-800">
                 <span class="truncate">{{ cluster.representative }}</span>
                 <span class="text-primary shrink-0">{{ cluster.size }} thẻ</span>
               </div>
-            </div>
+            </button>
           </div>
         </div>
       </aside>
@@ -160,13 +221,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import api from '../api/client';
 import { useDeckStore } from '../stores/deck';
 import { useKnowledgeStore } from '../stores/knowledge';
 import { useToastStore } from '../stores/toast';
-import type { DeckTree, KnNode } from '../types';
+import type { DeckTree, KnGraph, KnNode } from '../types';
 import AppSelect from '../components/common/AppSelect.vue';
 import KnowledgeGraph from '../components/knowledge/KnowledgeGraph.vue';
 import { buildDeckSelectOptions } from '../utils/deckOptions';
@@ -177,8 +238,11 @@ const deckStore = useDeckStore();
 const knowledgeStore = useKnowledgeStore();
 const toastStore = useToastStore();
 
+const graphRef = ref<InstanceType<typeof KnowledgeGraph> | null>(null);
 const activeDeckId = ref<number>(route.params.id ? Number(route.params.id) : 0);
 const selectedNode = ref<KnNode | null>(null);
+const selectedClusterId = ref<number | null>(null);
+const viewScope = ref<'cluster' | 'full'>('cluster');
 const builtDeckIds = ref<Set<number>>(new Set());
 
 const deckSelectOptions = computed(() =>
@@ -207,13 +271,161 @@ const flatDecks = computed(() => {
 
 const hasGraph = computed(() => Boolean(knowledgeStore.graph && knowledgeStore.graph.nodes.length > 0));
 
+const displayedGraph = computed<KnGraph | null>(() => {
+  const full = knowledgeStore.graph;
+  if (!full) return null;
+  if (viewScope.value === 'full' || selectedClusterId.value === null) return full;
+
+  const cid = selectedClusterId.value;
+  const nodes = full.nodes.filter((n) => n.cluster_id === cid);
+  const nodeIds = new Set(nodes.map((n) => n.id));
+  const edges = full.edges.filter((e) => nodeIds.has(e.source) && nodeIds.has(e.target));
+  return {
+    ...full,
+    nodes,
+    edges,
+  };
+});
+
+const activeClusterLabel = computed(() => {
+  if (viewScope.value !== 'cluster' || selectedClusterId.value === null) return '';
+  const cl = knowledgeStore.analysis?.clusters.find((c) => c.id === selectedClusterId.value);
+  const count = displayedGraph.value?.nodes.length || 0;
+  return cl ? `Cụm: ${cl.representative} (${count} thẻ)` : `Cụm (${count} thẻ)`;
+});
+
+interface AiStep {
+  from: KnNode;
+  to: KnNode;
+  similarity: number;
+  clusterId: number;
+}
+
+const aiRecommendations = computed<AiStep[]>(() => {
+  const full = knowledgeStore.graph;
+  if (!full || !full.nodes.length || !full.edges.length) return [];
+  const byId = new Map<number, KnNode>(full.nodes.map((n) => [n.id, n]));
+  const studiedSet = new Set<number>();
+  for (const n of full.nodes) {
+    if (n.mastery_level !== 'new') studiedSet.add(n.id);
+  }
+
+  const candidates: AiStep[] = [];
+  for (const e of full.edges) {
+    const sNode = byId.get(e.source);
+    const tNode = byId.get(e.target);
+    if (!sNode || !tNode) continue;
+    const sStudied = studiedSet.has(sNode.id);
+    const tStudied = studiedSet.has(tNode.id);
+    if (sStudied && !tStudied) {
+      candidates.push({ from: sNode, to: tNode, similarity: e.similarity, clusterId: tNode.cluster_id });
+    } else if (tStudied && !sStudied) {
+      candidates.push({ from: tNode, to: sNode, similarity: e.similarity, clusterId: sNode.cluster_id });
+    }
+  }
+
+  // Prioritize active cluster first, then highest similarity
+  candidates.sort((a, b) => {
+    const aInCurr = a.clusterId === selectedClusterId.value ? 1 : 0;
+    const bInCurr = b.clusterId === selectedClusterId.value ? 1 : 0;
+    if (aInCurr !== bInCurr) return bInCurr - aInCurr;
+    return b.similarity - a.similarity;
+  });
+
+  const seenTarget = new Set<number>();
+  const top: AiStep[] = [];
+  for (const c of candidates) {
+    if (seenTarget.has(c.to.id)) continue;
+    seenTarget.add(c.to.id);
+    top.push(c);
+    if (top.length >= 4) break;
+  }
+  return top;
+});
+
+function pickShowcaseCluster(graph: KnGraph): number | null {
+  if (graph.nodes.length <= 75) return null;
+  const byCluster = new Map<number, KnNode[]>();
+  for (const n of graph.nodes) {
+    if (!byCluster.has(n.cluster_id)) byCluster.set(n.cluster_id, []);
+    byCluster.get(n.cluster_id)!.push(n);
+  }
+  let bestId: number | null = null;
+  let bestScore = -1;
+  for (const [cid, members] of byCluster.entries()) {
+    if (members.length < 15 || members.length > 65) continue;
+    const tiers = new Set(members.map((m) => m.mastery_level));
+    const studied = members.filter((m) => m.mastery_level !== 'new').length;
+    const score = tiers.size * 100 + Math.min(20, studied) * 3 + members.length;
+    if (score > bestScore) {
+      bestScore = score;
+      bestId = cid;
+    }
+  }
+  if (bestId !== null) return bestId;
+  const largest = [...byCluster.entries()].sort((a, b) => b[1].length - a[1].length)[0];
+  return largest ? largest[0] : null;
+}
+
+watch(
+  () => knowledgeStore.graph,
+  (g) => {
+    if (!g || !g.nodes.length) {
+      selectedClusterId.value = null;
+      return;
+    }
+    const showcase = pickShowcaseCluster(g);
+    if (showcase !== null) {
+      selectedClusterId.value = showcase;
+      viewScope.value = 'cluster';
+    } else {
+      selectedClusterId.value = null;
+      viewScope.value = 'full';
+    }
+  }
+);
+
 async function onDeckChange() {
   selectedNode.value = null;
+  selectedClusterId.value = null;
   if (!activeDeckId.value) return;
   if (route.params.id) {
     router.replace(`/decks/${activeDeckId.value}/network`);
   }
   await knowledgeStore.loadDeck(activeDeckId.value);
+}
+
+function toggleCluster(clusterId: number) {
+  selectedNode.value = null;
+  if (viewScope.value === 'cluster' && selectedClusterId.value === clusterId) {
+    viewScope.value = 'full';
+    selectedClusterId.value = null;
+  } else {
+    selectedClusterId.value = clusterId;
+    viewScope.value = 'cluster';
+  }
+}
+
+function toggleViewScope() {
+  if (viewScope.value === 'cluster') {
+    viewScope.value = 'full';
+    selectedClusterId.value = null;
+  } else if (knowledgeStore.graph) {
+    const cid = pickShowcaseCluster(knowledgeStore.graph);
+    if (cid !== null) {
+      selectedClusterId.value = cid;
+      viewScope.value = 'cluster';
+    }
+  }
+}
+
+async function focusRecommendation(step: AiStep) {
+  if (selectedClusterId.value !== step.clusterId || viewScope.value !== 'cluster') {
+    selectedClusterId.value = step.clusterId;
+    viewScope.value = 'cluster';
+    await nextTick();
+  }
+  graphRef.value?.focusPair(step.from.id, step.to.id);
 }
 
 async function fetchBuiltDeckIds() {
@@ -243,16 +455,36 @@ watch(
     if (newId) {
       activeDeckId.value = Number(newId);
       selectedNode.value = null;
+      selectedClusterId.value = null;
       await knowledgeStore.loadDeck(activeDeckId.value);
     }
   }
 );
 
+function findShowcaseDeckId(): number {
+  const findChild = (rootName: string, childName: string) =>
+    deckStore.decks
+      .find((d) => d.name === rootName)
+      ?.children.find((c) => c.name === childName)?.id;
+
+  const preferred = [
+    findChild('JLPT N3', 'Ngữ pháp'),
+    findChild('JLPT N5', 'Ngữ pháp'),
+    findChild('JLPT N4', 'Ngữ pháp'),
+    deckStore.decks.find((d) => d.name === 'JLPT N3')?.id,
+  ].filter((id): id is number => Boolean(id));
+
+  for (const id of preferred) {
+    if (builtDeckIds.value.has(id)) return id;
+  }
+  const firstBuilt = flatDecks.value.find((d) => builtDeckIds.value.has(d.id));
+  return firstBuilt ? firstBuilt.id : flatDecks.value[0]?.id || 0;
+}
+
 onMounted(async () => {
   await Promise.all([deckStore.fetchDecks(), fetchBuiltDeckIds()]);
   if (!activeDeckId.value && flatDecks.value.length > 0) {
-    const firstBuilt = flatDecks.value.find((d) => builtDeckIds.value.has(d.id));
-    activeDeckId.value = firstBuilt ? firstBuilt.id : flatDecks.value[0].id;
+    activeDeckId.value = findShowcaseDeckId();
   }
   if (activeDeckId.value) {
     await knowledgeStore.loadDeck(activeDeckId.value);

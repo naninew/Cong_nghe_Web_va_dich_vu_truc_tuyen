@@ -25,19 +25,19 @@
               Chào ngày mới, {{ fullName }}!
             </h1>
             <p class="text-sm text-slate-600">
-              Bạn có <strong class="text-primary">{{ dueCount }} thẻ</strong> cần ôn hôm nay.
+              Hôm nay bạn có <strong class="text-primary">{{ totalDueAndLearning }} thẻ ôn tập</strong>
+              và <strong class="text-emerald-700">{{ totalNewToday }} thẻ mới</strong>.
             </p>
           </div>
 
           <div class="flex flex-wrap items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              class="inline-flex items-center gap-2 rounded-xl bg-primary hover:bg-indigo-700 px-5 py-2.5 text-sm font-bold text-white transition-colors cursor-pointer"
-              @click="startPrimaryStudy"
+            <router-link
+              to="/study"
+              class="inline-flex items-center gap-2 rounded-xl bg-primary hover:bg-indigo-700 px-5 py-2.5 text-sm font-bold text-white transition-colors"
             >
               <span class="material-symbols-outlined text-[19px]" aria-hidden="true">play_circle</span>
-              <span>Học thẻ ngay ({{ dueCount }})</span>
-            </button>
+              <span>Học thẻ ngay ({{ totalPendingToday }})</span>
+            </router-link>
 
             <router-link
               to="/study?filter_mode=lapsed_only"
@@ -167,7 +167,7 @@
             to="/library"
             class="inline-flex items-center gap-1 text-sm font-bold text-primary hover:underline"
           >
-            <span>Xem tất cả</span>
+            <span>Xem tất cả ({{ deckStore.decks.length }})</span>
             <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_forward</span>
           </router-link>
         </div>
@@ -182,14 +182,10 @@
               <div class="flex items-start justify-between gap-3">
                 <h3 class="text-base font-bold text-slate-900 line-clamp-2">{{ deck.name }}</h3>
                 <span
-                  class="shrink-0 rounded-md px-2.5 py-0.5 text-xs font-bold"
-                  :class="
-                    pendingCount(deck) > 0
-                      ? 'bg-indigo-100 text-indigo-900'
-                      : 'bg-secondary-fixed text-on-secondary-fixed'
-                  "
+                  v-if="pendingCount(deck) > 0"
+                  class="shrink-0 rounded-md bg-indigo-100 px-2.5 py-0.5 text-xs font-bold text-indigo-900"
                 >
-                  {{ pendingCount(deck) > 0 ? `${pendingCount(deck)} cần học` : 'Đã xong' }}
+                  {{ pendingCount(deck) }} cần học
                 </span>
               </div>
               <p class="mt-1.5 text-xs text-slate-500">
@@ -241,7 +237,6 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { useRouter } from 'vue-router';
 import api from '../api/client';
 import { useAuthStore } from '../stores/auth';
 import { useDeckStore } from '../stores/deck';
@@ -249,7 +244,6 @@ import { useToastStore } from '../stores/toast';
 import type { DeckTree, StatsOverview } from '../types';
 import StudyModeModal from '../components/knowledge/StudyModeModal.vue';
 
-const router = useRouter();
 const authStore = useAuthStore();
 const deckStore = useDeckStore();
 const toastStore = useToastStore();
@@ -284,7 +278,31 @@ const flatDecks = computed(() => {
   return result;
 });
 
-const topDecks = computed(() => deckStore.decks.slice(0, 6));
+const topDecks = computed(() => {
+  const score = (d: DeckTree) => {
+    const active = (d.counts?.learning || 0) + (d.counts?.due || 0);
+    const pending = active + (d.counts?.new || 0);
+    // Prioritize decks with active study goals/pending cards first
+    if (pending > 0) return 100000 + pending * 10 + active;
+    if (d.name.endsWith('N4')) return 5000;
+    if (d.name.endsWith('N5')) return 4000;
+    if (d.name.endsWith('N2')) return 2000;
+    if (d.name.endsWith('N1')) return 1000;
+    return 0;
+  };
+  return [...deckStore.decks].sort((a, b) => score(b) - score(a)).slice(0, 6);
+});
+
+const totalDueAndLearning = computed(() => {
+  if (deckStore.decks.length === 0) return dueCount.value;
+  return deckStore.decks.reduce((acc, d) => acc + (d.counts?.learning || 0) + (d.counts?.due || 0), 0);
+});
+
+const totalNewToday = computed(() =>
+  deckStore.decks.reduce((acc, d) => acc + (d.counts?.new || 0), 0)
+);
+
+const totalPendingToday = computed(() => totalDueAndLearning.value + totalNewToday.value);
 
 function pendingCount(deck: DeckTree): number {
   return (deck.counts?.new || 0) + (deck.counts?.learning || 0) + (deck.counts?.due || 0);
@@ -293,15 +311,6 @@ function pendingCount(deck: DeckTree): number {
 function openStudyModal(deck: DeckTree) {
   selectedDeck.value = deck;
   studyModalOpen.value = true;
-}
-
-function startPrimaryStudy() {
-  const withDue = flatDecks.value.find((d) => pendingCount(d) > 0) || flatDecks.value[0];
-  if (withDue) {
-    openStudyModal(withDue);
-  } else {
-    router.push('/study');
-  }
 }
 
 async function loadData() {

@@ -133,6 +133,21 @@
 
     <!-- Active 3D Flashcard Viewport -->
     <main v-else class="w-full flex flex-col items-center my-auto max-w-2xl relative">
+      <!-- AI Knowledge Network Recommendation Strip -->
+      <div
+        v-if="studyStore.currentCard?.ai_reason"
+        class="w-full mb-3 flex items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/80 px-3.5 py-2 text-xs text-indigo-950"
+      >
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="material-symbols-outlined text-[17px] text-primary shrink-0" aria-hidden="true">hub</span>
+          <span class="truncate">
+            AI nối tiếp từ: <strong>{{ studyStore.currentCard.ai_reason.related_label }}</strong>
+          </span>
+        </div>
+        <span class="shrink-0 rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-primary border border-indigo-100">
+          Tương đồng {{ Math.round(studyStore.currentCard.ai_reason.similarity * 100) }}%
+        </span>
+      </div>
       <!-- Floating Swipe Action Badges -->
       <transition name="fade">
         <div

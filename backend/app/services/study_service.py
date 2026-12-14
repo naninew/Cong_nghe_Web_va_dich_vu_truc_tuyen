@@ -556,19 +556,47 @@ class StudyService:
         extra_new = progress.extra_new_quota if progress else 0
         extra_rev = progress.extra_review_quota if progress else 0
 
-        effective_new_limit = cfg_limits.new_per_day + extra_new
-        effective_rev_limit = cfg_limits.reviews_per_day + extra_rev
-        remaining_new_quota = max(0, effective_new_limit - new_done_today)
-        remaining_review_quota = max(0, effective_rev_limit - review_done_today)
+        active_new_deck_ids: Optional[List[int]] = None
+        active_due_deck_ids: Optional[List[int]] = None
+
+        if deck_id is None and filter_mode != "lapsed_only":
+            # Global "Học thẻ ngay": respect every deck's per-deck daily quotas (skip 0-goal decks)
+            tree = await DeckService.get_user_decks_tree(db, user_id)
+            leaves: List[Any] = []
+
+            def _collect_leaves(nodes):
+                for n in nodes:
+                    if not n.children:
+                        leaves.append(n)
+                    else:
+                        _collect_leaves(n.children)
+
+            _collect_leaves(tree)
+            active_new_deck_ids = [n.id for n in leaves if (n.counts.new or 0) > 0]
+            active_due_deck_ids = [n.id for n in leaves if (n.counts.due or 0) > 0]
+            remaining_new_quota = sum((n.counts.new or 0) for n in leaves)
+            remaining_review_quota = sum((n.counts.due or 0) for n in leaves)
+        else:
+            effective_new_limit = cfg_limits.new_per_day + extra_new
+            effective_rev_limit = cfg_limits.reviews_per_day + extra_rev
+            remaining_new_quota = max(0, effective_new_limit - new_done_today)
+            remaining_review_quota = max(0, effective_rev_limit - review_done_today)
 
         async def count(*extra) -> int:
             return (await db.execute(select(func.count(Card.id)).where(and_(*conditions, *extra)))).scalar() or 0
 
-        new_available = await count(Card.queue == 0)
+        new_scope = [Card.queue == 0]
+        if active_new_deck_ids is not None:
+            new_scope.append(Card.deck_id.in_(active_new_deck_ids or [-1]))
+        due_scope = [Card.queue == 2, Card.due <= today_days]
+        if active_due_deck_ids is not None:
+            due_scope.append(Card.deck_id.in_(active_due_deck_ids or [-1]))
+
+        new_available = await count(*new_scope)
         learning_available = await count(
             StudyService._learning_due_condition(now_ts, today_days, LEARN_AHEAD_SECS)
         )
-        due_available = await count(Card.queue == 2, Card.due <= today_days)
+        due_available = await count(*due_scope)
 
         user_counts = {
             "new": min(new_available, remaining_new_quota),
@@ -587,6 +615,7 @@ class StudyService:
             return (await db.execute(stmt)).scalars().first()
 
         card = None
+        ai_reason = None
         if filter_mode == "lapsed_only":
             # Exclude weak cards already passed today (unless currently in active learning due now)
             passed_today_ids = select(Revlog.card_id).where(
@@ -608,17 +637,18 @@ class StudyService:
             if card is None:
                 user_counts = {"new": 0, "learning": 0, "due": 0}
         else:
-            card = await first(
-                StudyService._learning_due_condition(now_ts, today_days),
-                order_by=(Card.queue, Card.due),
-            )
+            if filter_mode != "new_only":
+                card = await first(
+                    StudyService._learning_due_condition(now_ts, today_days),
+                    order_by=(Card.queue, Card.due),
+                )
             if not card and filter_mode in ("all", "due_only") and remaining_review_quota > 0:
-                card = await first(Card.queue == 2, Card.due <= today_days, order_by=(Card.due,))
+                card = await first(*due_scope, order_by=(Card.due,))
             if not card and filter_mode in ("all", "new_only") and remaining_new_quota > 0:
                 if mode == "knowledge" and deck_id:
-                    card = await KnowledgeStudyOrder.next_new_card(db, user_id, deck_id)
+                    card, ai_reason = await KnowledgeStudyOrder.next_new_card_with_reason(db, user_id, deck_id)
                 else:
-                    card = await first(Card.queue == 0, order_by=(Card.due, Card.id))
+                    card = await first(*new_scope, order_by=(Card.due, Card.id))
             if not card and filter_mode == "all":
                 card = await first(
                     Card.queue == 1, Card.due <= now_ts + LEARN_AHEAD_SECS, order_by=(Card.due,)
@@ -702,6 +732,7 @@ class StudyService:
             ),
             clean_data=clean_data,
             next_intervals=intervals,
+            ai_reason=ai_reason,
         )
 
         return StudyQueueResponse(

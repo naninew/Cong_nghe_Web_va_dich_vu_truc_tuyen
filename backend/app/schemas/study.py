@@ -54,6 +54,7 @@ class CardDetailResponse(BaseModel):
     rendered: CardRenderedView
     clean_data: Optional[CleanCardView] = None
     next_intervals: Dict[str, str]
+    ai_reason: Optional[Dict[str, Any]] = None
 
     class Config:
         from_attributes = True

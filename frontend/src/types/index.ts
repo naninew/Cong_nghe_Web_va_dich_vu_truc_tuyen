@@ -107,6 +107,11 @@ export interface CardDetail {
     good: string;
     easy: string;
   };
+  ai_reason?: {
+    related_card_id: number;
+    related_label: string;
+    similarity: number;
+  } | null;
 }
 
 export interface CardBrowseItem {

@@ -1,11 +1,11 @@
 import { defineStore } from 'pinia';
-import { ref } from 'vue';
+import { ref, shallowRef } from 'vue';
 import api from '../api/client';
 import type { KnAnalysis, KnEligibility, KnGraph, KnJobStatus } from '../types';
 
 export const useKnowledgeStore = defineStore('knowledge', () => {
-  const graph = ref<KnGraph | null>(null);
-  const analysis = ref<KnAnalysis | null>(null);
+  const graph = shallowRef<KnGraph | null>(null);
+  const analysis = shallowRef<KnAnalysis | null>(null);
   const eligibility = ref<KnEligibility | null>(null);
   const job = ref<KnJobStatus | null>(null);
 

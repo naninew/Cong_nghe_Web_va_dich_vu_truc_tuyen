@@ -362,22 +362,8 @@ class KnowledgeNetworkService:
         elif not meaning and len(fields) > 1:
             meaning = fields[1]
 
-        examples: List[str] = []
-        example_raw = pick("example", "examples", "sentence", "sentences", "ví dụ", "vidu")
-        if not example_raw and len(fields) > 3:
-            for f in fields[3:]:
-                if "•" in f or "<b>" in f or len(f) > 80:
-                    example_raw = f
-                    break
-        if example_raw:
-            import re as _re
-
-            for part in _re.split(r"(?:•|\n\n|<br\s*/?>\s*<br\s*/?>)", example_raw):
-                cleaned = clean_text(part)
-                if cleaned and len(cleaned) > 2:
-                    examples.append(cleaned)
-
-        return EmbeddingService.build_card_text(term, meaning, examples)
+        # Embed core concept (term + meaning) without noisy long example sentences
+        return EmbeddingService.build_card_text(term, meaning)
 
     @staticmethod
     async def _persist_clusters(

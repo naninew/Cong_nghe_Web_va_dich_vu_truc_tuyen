@@ -1,14 +1,14 @@
 <template>
-  <div class="relative w-full h-full rounded-xl overflow-hidden border border-outline-variant/25 bg-surface-container-lowest">
+  <div class="relative w-full h-full rounded-xl overflow-hidden border border-slate-200/80 bg-slate-50/70">
     <!-- Graph canvas -->
     <div ref="cyContainer" class="w-full h-full"></div>
 
     <!-- Top-left graph toolbar -->
-    <div v-if="hasData" class="absolute top-3 left-3 flex items-center gap-1.5 z-10">
+    <div v-if="hasData" class="absolute top-3 left-3 flex flex-wrap items-center gap-1.5 z-10">
       <button
         type="button"
         @click="zoomIn"
-        class="p-1.5 rounded-xl bg-surface-container-lowest/90 border border-outline-variant/25 text-on-surface hover:bg-surface-container shadow-sm"
+        class="p-1.5 rounded-xl bg-white/95 border border-slate-200 text-slate-700 hover:bg-slate-50 shadow-xs cursor-pointer"
         title="Phóng to"
       >
         <span class="material-symbols-outlined text-base">add</span>
@@ -16,7 +16,7 @@
       <button
         type="button"
         @click="zoomOut"
-        class="p-1.5 rounded-xl bg-surface-container-lowest/90 border border-outline-variant/25 text-on-surface hover:bg-surface-container shadow-sm"
+        class="p-1.5 rounded-xl bg-white/95 border border-slate-200 text-slate-700 hover:bg-slate-50 shadow-xs cursor-pointer"
         title="Thu nhỏ"
       >
         <span class="material-symbols-outlined text-base">remove</span>
@@ -24,7 +24,7 @@
       <button
         type="button"
         @click="fitGraph"
-        class="px-2.5 py-1.5 rounded-xl bg-surface-container-lowest/90 border border-outline-variant/25 text-[11px] font-bold text-on-surface hover:bg-surface-container shadow-sm flex items-center gap-1"
+        class="px-2.5 py-1.5 rounded-xl bg-white/95 border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-50 shadow-xs flex items-center gap-1 cursor-pointer"
         title="Căn vừa màn hình"
       >
         <span class="material-symbols-outlined text-sm">fit_screen</span>
@@ -32,11 +32,42 @@
       </button>
       <button
         type="button"
-        @click="toggleLabels"
-        class="px-2.5 py-1.5 rounded-xl bg-surface-container-lowest/90 border border-outline-variant/25 text-[11px] font-bold text-on-surface hover:bg-surface-container shadow-sm"
+        @click="cycleLabelMode"
+        class="px-2.5 py-1.5 rounded-xl bg-white/95 border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-50 shadow-xs cursor-pointer"
       >
-        {{ showLabels ? 'Ẩn nhãn' : 'Hiện nhãn' }}
+        {{ labelButtonText }}
       </button>
+      <button
+        v-if="totalNetworkNodes > 75"
+        type="button"
+        @click="emit('toggle-scope')"
+        class="px-2.5 py-1.5 rounded-xl border text-[11px] font-bold shadow-xs cursor-pointer flex items-center gap-1 transition-colors"
+        :class="
+          isClusterFocus
+            ? 'bg-indigo-50 border-indigo-200 text-primary hover:bg-indigo-100'
+            : 'bg-white/95 border-slate-200 text-slate-700 hover:bg-slate-50'
+        "
+      >
+        <span class="material-symbols-outlined text-sm">{{ isClusterFocus ? 'hub' : 'filter_center_focus' }}</span>
+        <span>{{ isClusterFocus ? `Toàn mạng (${totalNetworkNodes})` : 'Xem cụm tiêu điểm' }}</span>
+      </button>
+      <button
+        v-if="activeMasteryFilter !== null"
+        type="button"
+        @click="resetFilters"
+        class="px-2.5 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-[11px] font-bold text-primary hover:bg-indigo-100 shadow-xs cursor-pointer"
+      >
+        Bỏ lọc màu
+      </button>
+    </div>
+
+    <!-- Active Cluster Chip (top-right when no node selected) -->
+    <div
+      v-if="hasData && activeClusterName && !selectedNode"
+      class="absolute top-3 right-3 z-10 inline-flex items-center gap-1.5 rounded-xl bg-white/95 border border-indigo-200 px-3 py-1.5 text-xs font-bold text-slate-800 shadow-xs"
+    >
+      <span class="w-2 h-2 rounded-full bg-primary"></span>
+      <span class="max-w-[220px] truncate">{{ activeClusterName }}</span>
     </div>
 
     <!-- Empty state -->
@@ -54,44 +85,38 @@
     <!-- Loading overlay -->
     <div
       v-if="loading"
-      class="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-surface-container-lowest/85 backdrop-blur-sm"
+      class="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-white/90"
     >
       <span class="material-symbols-outlined animate-spin text-3xl text-primary">progress_activity</span>
-      <p class="text-xs font-semibold text-on-surface-variant">Đang dựng đồ thị phân cụm...</p>
+      <p class="text-xs font-semibold text-slate-600">Đang dựng đồ thị phân cụm...</p>
     </div>
 
-    <!-- Legend -->
+    <!-- Interactive Legend (click to filter mastery tier) -->
     <div
       v-if="hasData"
-      class="absolute bottom-3 left-3 flex flex-col gap-1.5 px-3 py-2.5 rounded-xl bg-surface-container-lowest/90 border border-outline-variant/20 backdrop-blur-sm pointer-events-none"
+      class="absolute bottom-3 left-3 flex flex-col gap-1 px-2.5 py-2.5 rounded-xl bg-white/95 border border-slate-200/80 shadow-xs z-10"
     >
-      <span class="text-[10px] font-bold uppercase tracking-wider text-outline">Mức ghi nhớ</span>
-      <div class="flex items-center gap-2">
-        <span class="w-2.5 h-2.5 rounded-full" style="background:#94a3b8"></span>
-        <span class="text-[11px] text-on-surface-variant">Mới</span>
-      </div>
-      <div class="flex items-center gap-2">
-        <span class="w-2.5 h-2.5 rounded-full" style="background:#f59e0b"></span>
-        <span class="text-[11px] text-on-surface-variant">Đang học</span>
-      </div>
-      <div class="flex items-center gap-2">
-        <span class="w-2.5 h-2.5 rounded-full" style="background:#ef4444"></span>
-        <span class="text-[11px] text-on-surface-variant">Yếu (nhiều lần quên)</span>
-      </div>
-      <div class="flex items-center gap-2">
-        <span class="w-2.5 h-2.5 rounded-full" style="background:#3b82f6"></span>
-        <span class="text-[11px] text-on-surface-variant">Khá vững</span>
-      </div>
-      <div class="flex items-center gap-2">
-        <span class="w-2.5 h-2.5 rounded-full" style="background:#10b981"></span>
-        <span class="text-[11px] text-on-surface-variant">Đã nắm</span>
-      </div>
+      <span class="px-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Mức ghi nhớ</span>
+      <button
+        v-for="item in legendItems"
+        :key="item.key"
+        type="button"
+        @click="toggleMasteryFilter(item.key)"
+        class="flex items-center justify-between gap-3 px-1.5 py-0.5 rounded-lg text-left transition-colors cursor-pointer"
+        :class="activeMasteryFilter === item.key ? 'bg-indigo-50 ring-1 ring-indigo-200' : 'hover:bg-slate-50'"
+      >
+        <span class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full shrink-0" :style="{ background: item.color }"></span>
+          <span class="text-[11px] font-medium text-slate-700">{{ item.label }}</span>
+        </span>
+        <span class="text-[10px] font-bold text-slate-400 tabular-nums">{{ masteryCounts[item.key] || 0 }}</span>
+      </button>
     </div>
 
     <!-- Selected node panel -->
     <div
       v-if="selectedNode"
-      class="absolute top-3 right-3 w-64 max-h-[calc(100%-1.5rem)] overflow-y-auto p-3.5 rounded-xl bg-surface-container-lowest/95 border border-outline-variant/25 backdrop-blur-sm shadow-lg"
+      class="absolute top-3 right-3 w-64 max-h-[calc(100%-1.5rem)] overflow-y-auto p-3.5 rounded-xl bg-white/95 border border-slate-200 shadow-lg z-10"
     >
       <div class="flex items-start justify-between gap-2 pb-2 mb-2 border-b border-surface-container-high/40">
         <div class="min-w-0">
@@ -140,32 +165,67 @@ const props = withDefaults(
   defineProps<{
     graph: KnGraph | null;
     loading?: boolean;
+    selectedClusterId?: number | null;
+    isClusterFocus?: boolean;
+    activeClusterName?: string;
+    totalNetworkNodes?: number;
   }>(),
   {
     loading: false,
+    selectedClusterId: null,
+    isClusterFocus: false,
+    activeClusterName: '',
+    totalNetworkNodes: 0,
   }
 );
 
 const emit = defineEmits<{
   (e: 'select-node', node: KnNode | null): void;
+  (e: 'clear-cluster'): void;
+  (e: 'toggle-scope'): void;
 }>();
 
 const cyContainer = ref<HTMLElement | null>(null);
 const selectedNode = ref<KnNode | null>(null);
-const showLabels = ref(true);
+const labelMode = ref<'smart' | 'all' | 'off'>('smart');
+const activeMasteryFilter = ref<KnMasteryLevel | null>(null);
+const activeClusterId = ref<number | null>(null);
 let cy: cytoscape.Core | null = null;
 
 const hasData = computed(() => !!props.graph && props.graph.nodes.length > 0);
+
+const legendItems: Array<{ key: KnMasteryLevel; label: string; color: string }> = [
+  { key: 'mastered', label: 'Đã nắm', color: '#10b981' },
+  { key: 'strong', label: 'Khá vững', color: '#3b82f6' },
+  { key: 'learning', label: 'Đang học', color: '#f59e0b' },
+  { key: 'weak', label: 'Yếu (hay quên)', color: '#ef4444' },
+  { key: 'new', label: 'Mới', color: '#94a3b8' },
+];
+
+const masteryCounts = computed(() => {
+  const counts: Record<string, number> = { new: 0, learning: 0, weak: 0, strong: 0, mastered: 0 };
+  for (const n of props.graph?.nodes || []) {
+    counts[n.mastery_level] = (counts[n.mastery_level] || 0) + 1;
+  }
+  return counts;
+});
+
+const labelButtonText = computed(() => {
+  if (labelMode.value === 'smart') return 'Nhãn: Thông minh';
+  if (labelMode.value === 'all') return 'Nhãn: Tất cả';
+  return 'Nhãn: Tắt';
+});
 
 const relatedCards = computed(() => {
   if (!props.graph || !selectedNode.value) return [];
   const node = selectedNode.value;
   const graph = props.graph;
+  const nodeById = new Map<number, KnNode>(graph.nodes.map((n) => [n.id, n]));
   const related = graph.edges
     .filter((e) => e.source === node.id || e.target === node.id)
     .map((e) => {
       const otherId = e.source === node.id ? e.target : e.source;
-      const other = graph.nodes.find((n) => n.id === otherId);
+      const other = nodeById.get(otherId);
       return other
         ? {
             id: other.id,
@@ -208,55 +268,179 @@ function masteryLabel(level: KnMasteryLevel): string {
 }
 
 function computeSeededPositions(nodes: KnNode[]): Map<string, { x: number; y: number }> {
-  // Place each semantic cluster around a wide outer ring so clusters spread out cleanly
+  // Pack semantic clusters cleanly into a dense 2D spiral around (0, 0) (no giant hollow ring!)
   const byCluster = new Map<number, KnNode[]>();
   for (const n of nodes) {
     const cid = n.cluster_id ?? 0;
     if (!byCluster.has(cid)) byCluster.set(cid, []);
     byCluster.get(cid)!.push(n);
   }
-  const clusterIds = Array.from(byCluster.keys()).sort((a, b) => a - b);
-  const numClusters = Math.max(1, clusterIds.length);
-  const ringRadius = Math.max(320, numClusters * 55);
+  const clusterIds = Array.from(byCluster.keys()).sort((a, b) => {
+    const diff = (byCluster.get(b)?.length || 0) - (byCluster.get(a)?.length || 0);
+    return diff !== 0 ? diff : a - b;
+  });
 
+  const mainClusters = clusterIds.filter((cid) => (byCluster.get(cid)?.length || 0) > 1);
+  const singletons = clusterIds.filter((cid) => (byCluster.get(cid)?.length || 0) <= 1);
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
   const positions = new Map<string, { x: number; y: number }>();
-  clusterIds.forEach((cid, cIdx) => {
+
+  const placed: Array<{ x: number; y: number; r: number }> = [];
+  let maxY = 0;
+
+  mainClusters.forEach((cid, cIdx) => {
     const members = byCluster.get(cid)!;
-    const angle = (2 * Math.PI * cIdx) / numClusters;
-    const cx = numClusters === 1 ? 0 : Math.cos(angle) * ringRadius;
-    const cyPos = numClusters === 1 ? 0 : Math.sin(angle) * ringRadius;
-    const localRadius = Math.max(40, Math.sqrt(members.length) * 38);
+    const localRadius = Math.max(36, Math.sqrt(members.length) * 26);
+
+    let cx = 0;
+    let cyPos = 0;
+    if (cIdx > 0) {
+      const baseAngle = cIdx * goldenAngle;
+      let dist = localRadius + 55;
+      for (let step = 0; step < 240; step++) {
+        const ang = baseAngle + step * 0.22;
+        const candX = Math.cos(ang) * dist * 1.25;
+        const candY = Math.sin(ang) * dist * 0.92;
+        const collides = placed.some(
+          (p) => Math.hypot(candX - p.x, candY - p.y) < p.r + localRadius + 36
+        );
+        if (!collides) {
+          cx = candX;
+          cyPos = candY;
+          break;
+        }
+        dist += 16;
+      }
+    }
+    placed.push({ x: cx, y: cyPos, r: localRadius });
+    maxY = Math.max(maxY, cyPos + localRadius);
 
     members.forEach((m, mIdx) => {
-      const mAngle = (2 * Math.PI * mIdx) / Math.max(1, members.length);
-      const r = localRadius * (0.4 + 0.6 * ((mIdx % 3) / 2));
+      const mAngle = mIdx * goldenAngle;
+      const r = localRadius * Math.sqrt((mIdx + 0.5) / Math.max(1, members.length));
       positions.set(String(m.id), {
         x: cx + Math.cos(mAngle) * r,
         y: cyPos + Math.sin(mAngle) * r,
       });
     });
   });
+
+  // Pack singleton nodes cleanly into a compact horizontal grid right below the main clusters
+  if (singletons.length > 0) {
+    const cols = Math.max(8, Math.ceil(Math.sqrt(singletons.length * 2.4)));
+    const spacing = 34;
+    const startX = -((cols - 1) * spacing) / 2;
+    const startY = placed.length > 0 ? maxY + 64 : -((Math.ceil(singletons.length / cols) - 1) * spacing) / 2;
+
+    singletons.forEach((cid, idx) => {
+      const m = byCluster.get(cid)![0];
+      const row = Math.floor(idx / cols);
+      const col = idx % cols;
+      positions.set(String(m.id), {
+        x: startX + col * spacing,
+        y: startY + row * spacing,
+      });
+    });
+  }
   return positions;
+}
+
+function compactNodeLabel(raw: string): string {
+  const clean = (raw || '').trim();
+  if (clean.length <= 24) return clean;
+  return `${clean.slice(0, 23).trimEnd()}…`;
+}
+
+function applyLabelVisibility() {
+  if (!cy) return;
+  const mode = labelMode.value;
+  const isCompactScope = (props.graph?.nodes.length || 0) <= 75;
+  cy.batch(() => {
+    const nodes = cy!.nodes();
+    nodes.removeClass('labels-off labels-all');
+    if (mode === 'off') {
+      nodes.addClass('labels-off');
+    } else if (mode === 'all' || isCompactScope) {
+      nodes.addClass('labels-all');
+    }
+  });
 }
 
 function highlightNeighborhood(nodeId: string) {
   if (!cy) return;
   const target = cy.getElementById(nodeId);
   if (!target || target.empty()) return;
-  cy.elements().addClass('dimmed');
+  cy.elements().addClass('dimmed').removeClass('highlighted');
   const hood = target.closedNeighborhood();
   hood.removeClass('dimmed').addClass('highlighted');
+  applyLabelVisibility();
 }
 
 function clearHighlight() {
   if (!cy) return;
   cy.elements().removeClass('dimmed highlighted');
+  applyLabelVisibility();
 }
 
 function clearSelection() {
   selectedNode.value = null;
+  activeClusterId.value = null;
+  activeMasteryFilter.value = null;
   clearHighlight();
   emit('select-node', null);
+  emit('clear-cluster');
+}
+
+function resetFilters() {
+  clearSelection();
+  fitGraph();
+}
+
+function toggleMasteryFilter(level: KnMasteryLevel) {
+  if (!cy) return;
+  selectedNode.value = null;
+  activeClusterId.value = null;
+  emit('select-node', null);
+  emit('clear-cluster');
+
+  if (activeMasteryFilter.value === level) {
+    activeMasteryFilter.value = null;
+    clearHighlight();
+    return;
+  }
+  activeMasteryFilter.value = level;
+  cy.elements().addClass('dimmed').removeClass('highlighted');
+  const matching = cy.nodes().filter((n) => n.data('mastery') === level);
+  matching.removeClass('dimmed').addClass('highlighted');
+  matching.connectedEdges().forEach((e) => {
+    if (!e.source().hasClass('dimmed') && !e.target().hasClass('dimmed')) {
+      e.removeClass('dimmed');
+    }
+  });
+  applyLabelVisibility();
+}
+
+function focusCluster(clusterId: number | null) {
+  if (!cy) return;
+  selectedNode.value = null;
+  activeMasteryFilter.value = null;
+  emit('select-node', null);
+
+  if (clusterId === null || activeClusterId.value === clusterId) {
+    activeClusterId.value = null;
+    clearHighlight();
+    fitGraph();
+    return;
+  }
+  activeClusterId.value = clusterId;
+  cy.elements().addClass('dimmed').removeClass('highlighted');
+  const clusterNodes = cy.nodes().filter((n) => Number(n.data('cluster')) === clusterId);
+  clusterNodes.removeClass('dimmed').addClass('highlighted');
+  clusterNodes.edgesWith(clusterNodes).removeClass('dimmed').addClass('highlighted');
+  applyLabelVisibility();
+  if (!clusterNodes.empty()) {
+    cy.animate({ fit: { eles: clusterNodes, padding: 64 }, duration: 360 });
+  }
 }
 
 function focusNode(id: number) {
@@ -270,6 +454,32 @@ function focusNode(id: number) {
   }
 }
 
+function focusPair(fromId: number, toId: number) {
+  if (!cy) return;
+  const toNode = props.graph?.nodes.find((n) => n.id === toId) || null;
+  selectedNode.value = toNode;
+  activeMasteryFilter.value = null;
+
+  cy.elements().addClass('dimmed').removeClass('highlighted');
+  const fromEle = cy.getElementById(String(fromId));
+  const toEle = cy.getElementById(String(toId));
+  const pairEles = fromEle.union(toEle);
+  if (pairEles.empty()) return;
+
+  pairEles.removeClass('dimmed').addClass('highlighted');
+  const betweenEdges = fromEle.edgesWith(toEle);
+  if (!betweenEdges.empty()) {
+    betweenEdges.removeClass('dimmed').addClass('highlighted');
+  } else {
+    // Also light up shared neighborhood if direct pruned edge wasn't rendered
+    toEle.closedNeighborhood().removeClass('dimmed').addClass('highlighted');
+  }
+  applyLabelVisibility();
+  cy.animate({ fit: { eles: pairEles, padding: 110 }, duration: 360 });
+}
+
+defineExpose({ focusNode, focusPair, clearSelection });
+
 function zoomIn() {
   if (cy) cy.zoom({ level: cy.zoom() * 1.25, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } });
 }
@@ -278,15 +488,102 @@ function zoomOut() {
   if (cy) cy.zoom({ level: cy.zoom() * 0.8, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } });
 }
 
-function fitGraph() {
-  if (cy) cy.fit(undefined, 36);
+function computeCollisionFreeLayout(
+  nodes: KnNode[],
+  edges: Array<{ source: number; target: number; similarity: number }>
+): Map<string, { x: number; y: number }> {
+  const n = nodes.length;
+  const rx = Math.max(360, Math.sqrt(n) * 112);
+  const ry = Math.max(230, rx * 0.66);
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+
+  // Place studied / high-degree nodes closer to center, new nodes toward outer ellipse
+  const ordered = [...nodes].sort((a, b) => {
+    const aActive = a.mastery_level === 'new' ? 0 : 1;
+    const bActive = b.mastery_level === 'new' ? 0 : 1;
+    if (aActive !== bActive) return bActive - aActive;
+    return (b.degree || 0) - (a.degree || 0);
+  });
+
+  const posMap = new Map<number, { x: number; y: number }>();
+  ordered.forEach((node, idx) => {
+    const t = Math.sqrt((idx + 0.6) / Math.max(1, n));
+    const angle = idx * goldenAngle;
+    posMap.set(node.id, {
+      x: Math.cos(angle) * rx * t,
+      y: Math.sin(angle) * ry * t,
+    });
+  });
+
+  // Relax along edges while strictly enforcing non-overlapping label boxes
+  const minW = 164;
+  const minH = 74;
+  const nodeIds = ordered.map((node) => node.id);
+
+  for (let iter = 0; iter < 160; iter++) {
+    // 1. Gentle spring attraction along edges
+    for (const e of edges) {
+      const p1 = posMap.get(e.source);
+      const p2 = posMap.get(e.target);
+      if (!p1 || !p2) continue;
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      const desired = 195;
+      if (dist > desired) {
+        const pull = ((dist - desired) / dist) * 0.035;
+        p1.x += dx * pull;
+        p1.y += dy * pull;
+        p2.x -= dx * pull;
+        p2.y -= dy * pull;
+      }
+    }
+
+    // 2. Hard bounding-box separation so neither circles nor label pills ever overlap
+    for (let i = 0; i < nodeIds.length; i++) {
+      const p1 = posMap.get(nodeIds[i])!;
+      for (let j = i + 1; j < nodeIds.length; j++) {
+        const p2 = posMap.get(nodeIds[j])!;
+        const dx = p2.x - p1.x;
+        const dy = p2.y - p1.y;
+        const overlapX = minW - Math.abs(dx);
+        const overlapY = minH - Math.abs(dy);
+        if (overlapX > 0 && overlapY > 0) {
+          if (overlapX * 0.55 < overlapY) {
+            const push = (overlapX * 0.52) * (dx >= 0 ? 1 : -1);
+            p1.x -= push;
+            p2.x += push;
+          } else {
+            const push = (overlapY * 0.52) * (dy >= 0 ? 1 : -1);
+            p1.y -= push;
+            p2.y += push;
+          }
+        }
+      }
+    }
+  }
+
+  const out = new Map<string, { x: number; y: number }>();
+  for (const [id, p] of posMap.entries()) {
+    out.set(String(id), p);
+  }
+  return out;
 }
 
-function toggleLabels() {
-  showLabels.value = !showLabels.value;
-  if (cy) {
-    cy.nodes().style('text-opacity', showLabels.value ? 1 : 0);
+function fitGraph() {
+  if (!cy) return;
+  cy.fit(undefined, 48);
+  if ((props.graph?.nodes.length || 0) <= 75 && cy.zoom() > 1.05) {
+    cy.zoom({ level: 1.05, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } });
+    cy.center();
   }
+}
+
+function cycleLabelMode() {
+  if (labelMode.value === 'smart') labelMode.value = 'all';
+  else if (labelMode.value === 'all') labelMode.value = 'off';
+  else labelMode.value = 'smart';
+  applyLabelVisibility();
 }
 
 function renderGraph(graph: KnGraph) {
@@ -295,27 +592,64 @@ function renderGraph(graph: KnGraph) {
     cy.destroy();
     cy = null;
   }
+  selectedNode.value = null;
+  activeClusterId.value = null;
+  activeMasteryFilter.value = null;
 
-  const seeded = computeSeededPositions(graph.nodes);
+  // Pick highest-degree node in each multi-node cluster as its clean representative hub label
+  const hubByCluster = new Map<number, KnNode>();
+  const clusterSizes = new Map<number, number>();
+  for (const node of graph.nodes) {
+    clusterSizes.set(node.cluster_id, (clusterSizes.get(node.cluster_id) || 0) + 1);
+    const curr = hubByCluster.get(node.cluster_id);
+    if (!curr || (node.degree || 0) > (curr.degree || 0)) {
+      hubByCluster.set(node.cluster_id, node);
+    }
+  }
+  const hubIds = new Set<number>();
+  for (const [cid, hub] of hubByCluster.entries()) {
+    if ((clusterSizes.get(cid) || 0) >= 3) hubIds.add(hub.id);
+  }
+
+  const isFocusedScope = graph.nodes.length <= 75;
+  const maxEdgesPerNode = isFocusedScope ? 3 : 2;
+  const sortedEdges = [...graph.edges].sort((a, b) => b.similarity - a.similarity);
+  const edgeDegree = new Map<number, number>();
+  const displayEdges = sortedEdges.filter((edge) => {
+    const dS = edgeDegree.get(edge.source) || 0;
+    const dT = edgeDegree.get(edge.target) || 0;
+    if (dS >= maxEdgesPerNode && dT >= maxEdgesPerNode) return false;
+    edgeDegree.set(edge.source, dS + 1);
+    edgeDegree.set(edge.target, dT + 1);
+    return true;
+  });
+
+  const seeded = isFocusedScope
+    ? computeCollisionFreeLayout(graph.nodes, displayEdges)
+    : computeSeededPositions(graph.nodes);
   const elements: cytoscape.ElementDefinition[] = [];
 
   for (const node of graph.nodes) {
-    const size = Math.round(14 + Math.min(14, Math.sqrt(node.degree || 0) * 4.5));
+    const baseSize = isFocusedScope ? 14 : 10;
+    const scale = isFocusedScope ? 2.0 : 2.5;
+    const size = Math.round(baseSize + Math.min(8, Math.sqrt(node.degree || 0) * scale));
     elements.push({
       group: 'nodes',
       data: {
         id: String(node.id),
-        label: node.label,
+        label: compactNodeLabel(node.label),
+        fullLabel: node.label,
         mastery: node.mastery_level,
         cluster: node.cluster_id,
         degree: node.degree,
         nodeSize: size,
       },
+      classes: hubIds.has(node.id) ? 'cluster-hub' : '',
       position: seeded.get(String(node.id)) || { x: 0, y: 0 },
     });
   }
 
-  for (const edge of graph.edges) {
+  for (const edge of displayEdges) {
     elements.push({
       group: 'edges',
       data: {
@@ -323,6 +657,7 @@ function renderGraph(graph: KnGraph) {
         source: String(edge.source),
         target: String(edge.target),
         similarity: edge.similarity,
+        simLabel: edge.similarity.toFixed(2),
       },
     });
   }
@@ -330,20 +665,16 @@ function renderGraph(graph: KnGraph) {
   cy = cytoscape({
     container: cyContainer.value,
     elements,
-    minZoom: 0.15,
+    minZoom: 0.05,
     maxZoom: 3.5,
+    pixelRatio: 1,
+    textureOnViewport: true,
+    hideEdgesOnViewport: !isFocusedScope,
+    motionBlur: false,
     layout: {
-      name: 'cose',
-      animate: false,
-      randomize: false,
-      nodeRepulsion: 240000,
-      idealEdgeLength: 140,
-      edgeElasticity: 0.25,
-      gravity: 0.08,
-      nodeOverlap: 32,
-      componentSpacing: 130,
-      numIter: 800,
-      padding: 40,
+      name: 'preset',
+      fit: true,
+      padding: isFocusedScope ? 56 : 42,
     } as any,
     style: [
       {
@@ -351,17 +682,16 @@ function renderGraph(graph: KnGraph) {
         style: {
           'background-color': '#94a3b8',
           'label': 'data(label)',
-          'color': '#1e293b',
-          'font-size': '9px',
+          'color': '#0f172a',
+          'font-size': isFocusedScope ? '10.5px' : '9.5px',
           'font-weight': 600,
           'text-valign': 'bottom',
           'text-margin-y': 5,
-          'text-max-width': '90px',
+          'text-max-width': '118px',
           'text-wrap': 'ellipsis',
-          'text-background-color': '#ffffff',
-          'text-background-opacity': 0.78,
-          'text-background-padding': '2px',
-          'text-background-shape': 'roundrectangle',
+          'text-outline-color': '#f8fafc',
+          'text-outline-width': 2.5,
+          'min-zoomed-font-size': isFocusedScope ? 0 : 12,
           'width': 'data(nodeSize)',
           'height': 'data(nodeSize)',
           'border-width': 2,
@@ -370,41 +700,79 @@ function renderGraph(graph: KnGraph) {
         },
       },
       {
+        selector: 'node.labels-all',
+        style: {
+          'min-zoomed-font-size': 0,
+          'text-opacity': 1,
+        },
+      },
+      {
+        selector: 'node.labels-off',
+        style: {
+          'text-opacity': 0,
+        },
+      },
+      {
+        selector: 'node.cluster-hub',
+        style: {
+          'font-size': '11px',
+          'font-weight': 700,
+          'min-zoomed-font-size': 0,
+          'border-width': 2.5,
+          'border-color': '#e0e7ff',
+          'z-index': 15,
+        },
+      },
+      {
         selector: 'edge',
         style: {
-          'width': 'mapData(similarity, 0.7, 1, 0.8, 2.2)',
-          'line-color': '#94a3b8',
-          'curve-style': 'bezier',
-          'opacity': 0.24,
+          'width': isFocusedScope ? 1.4 : 1,
+          'line-color': isFocusedScope ? '#94a3b8' : '#cbd5e1',
+          'curve-style': 'straight',
+          'opacity': isFocusedScope ? 0.45 : 0.32,
         },
       },
       {
         selector: '.dimmed',
         style: {
-          'opacity': 0.15,
+          'opacity': 0.12,
         },
       },
       {
         selector: 'edge.highlighted',
         style: {
-          'line-color': '#3b82f6',
-          'opacity': 0.85,
-          'width': 2.2,
+          'line-color': '#4f46e5',
+          'opacity': 0.92,
+          'width': 2.4,
+          'label': 'data(simLabel)',
+          'font-size': '9px',
+          'font-weight': 700,
+          'color': '#3730a3',
+          'text-outline-color': '#eef2ff',
+          'text-outline-width': 2.5,
+          'z-index': 20,
         },
       },
       {
-        selector: 'node.highlighted',
+        selector: 'node.highlighted, node.hovered',
         style: {
           'opacity': 1,
+          'text-opacity': 1,
+          'min-zoomed-font-size': 0,
           'border-width': 2.5,
-          'border-color': '#1a0f91',
+          'border-color': '#1e1b4b',
+          'z-index': 25,
         },
       },
       {
         selector: 'node:selected',
         style: {
-          'border-width': 3,
-          'border-color': '#1a0f91',
+          'opacity': 1,
+          'text-opacity': 1,
+          'min-zoomed-font-size': 0,
+          'border-width': 3.5,
+          'border-color': '#4338ca',
+          'z-index': 30,
         },
       },
     ],
@@ -415,12 +783,31 @@ function renderGraph(graph: KnGraph) {
     node.style('background-color', masteryColor(level));
   });
 
+  if (isFocusedScope && cy.zoom() > 1.05) {
+    cy.zoom({ level: 1.05, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } });
+    cy.center();
+  }
+
+  applyLabelVisibility();
+
+  cy.on('mouseover', 'node', (event) => {
+    event.target.addClass('hovered');
+    if (cyContainer.value) cyContainer.value.style.cursor = 'pointer';
+  });
+  cy.on('mouseout', 'node', (event) => {
+    event.target.removeClass('hovered');
+    if (cyContainer.value) cyContainer.value.style.cursor = 'grab';
+  });
+
   cy.on('tap', 'node', (event) => {
     const id = Number(event.target.id());
     const node = props.graph?.nodes.find((n) => n.id === id) || null;
     selectedNode.value = node;
+    activeClusterId.value = null;
+    activeMasteryFilter.value = null;
     highlightNeighborhood(String(id));
     emit('select-node', node);
+    emit('clear-cluster');
   });
 
   cy.on('tap', (event) => {
@@ -429,6 +816,13 @@ function renderGraph(graph: KnGraph) {
     }
   });
 }
+
+watch(
+  () => props.selectedClusterId,
+  () => {
+    // Subgraph switching is driven by displayedGraph prop from parent view
+  }
+);
 
 onMounted(() => {
   if (props.graph && props.graph.nodes.length) renderGraph(props.graph);

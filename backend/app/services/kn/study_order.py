@@ -14,7 +14,7 @@ The new card is picked as follows:
    card has no relation at all - fall back to any unlearned card of the deck.
 """
 
-from typing import List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,6 +24,7 @@ from ...models.card import Card, Note
 from ...models.knowledge import KnowledgeEdge
 from ...models.notetype import Notetype
 from ..deck_service import DeckService
+from .embedding import clean_text
 
 # Eager loading is mandatory here: the returned card is rendered by the study
 # service, which accesses card.note / card.deck. A lazy load would trigger a
@@ -51,6 +52,19 @@ class KnowledgeStudyOrder:
 
         Returns ``None`` when the deck has no new card left.
         """
+        card, _ = await KnowledgeStudyOrder.next_new_card_with_reason(db, user_id, deck_id)
+        return card
+
+    @staticmethod
+    async def next_new_card_with_reason(
+        db: AsyncSession,
+        user_id: str,
+        deck_id: int,
+    ) -> Tuple[Optional[Card], Optional[Dict[str, Any]]]:
+        """
+        Return ``(next_new_card, ai_reason)`` where ``ai_reason`` describes which
+        previously studied card and cosine similarity triggered this selection.
+        """
         deck_ids = await DeckService.get_deck_and_child_ids(db, user_id, deck_id)
 
         # --- Candidate new cards of the deck ----------------------------
@@ -66,30 +80,27 @@ class KnowledgeStudyOrder:
         )
         new_cards = (await db.execute(new_cards_stmt)).scalars().all()
         if not new_cards:
-            return None
+            return None, None
 
         new_card_ids = {c.id for c in new_cards}
 
         # --- Edges of this deck ----------------------------------------
-        # Each network owns its edges, so only the network of THIS deck is
-        # used. When the deck has not been built yet there is no relation to
-        # follow and the ordinary order applies. A deck that has been built
-        # shows the relations of its own scope - the deck and its subdecks.
         edge_stmt = select(KnowledgeEdge).where(
             KnowledgeEdge.user_id == user_id,
             KnowledgeEdge.deck_id == deck_id,
         )
         edges = (await db.execute(edge_stmt)).scalars().all()
         if not edges:
-            return new_cards[0]
+            return new_cards[0], None
 
         # --- Cards the user has already studied -------------------------
         studied_ids = await KnowledgeStudyOrder._studied_card_ids(db, user_id, deck_ids)
         if not studied_ids:
-            return new_cards[0]
+            return new_cards[0], None
 
         # --- Strongest relation between a studied and a new card ---------
         best_new_id: Optional[int] = None
+        best_studied_id: Optional[int] = None
         best_similarity: float = -1.0
         for edge in edges:
             src, dst = edge.source_card_id, edge.target_card_id
@@ -99,15 +110,35 @@ class KnowledgeStudyOrder:
                     if sim > best_similarity:
                         best_similarity = sim
                         best_new_id = candidate_id
+                        best_studied_id = studied_id
                     break
 
         if best_new_id is not None:
             for card in new_cards:
                 if card.id == best_new_id:
-                    return card
+                    reason = None
+                    if best_studied_id is not None:
+                        src_card = (
+                            await db.execute(
+                                select(Card)
+                                .options(selectinload(Card.note))
+                                .where(Card.id == best_studied_id)
+                            )
+                        ).scalars().first()
+                        src_label = ""
+                        if src_card and src_card.note and src_card.note.fields:
+                            src_label = clean_text(src_card.note.fields[0])
+                        if len(src_label) > 48:
+                            src_label = src_label[:47].rstrip() + "…"
+                        reason = {
+                            "related_card_id": best_studied_id,
+                            "related_label": src_label or f"Thẻ #{best_studied_id}",
+                            "similarity": round(float(best_similarity), 4),
+                        }
+                    return card, reason
 
         # --- Fallback: any unlearned card of the deck -------------------
-        return new_cards[0]
+        return new_cards[0], None
 
     @staticmethod
     async def _studied_card_ids(

@@ -32,7 +32,6 @@
             <span v-if="pendingCount > 0" class="font-semibold text-primary">
               · {{ pendingCount }} cần học
             </span>
-            <span v-else class="font-medium text-emerald-600">· Đã hoàn thành</span>
           </div>
         </div>
       </div>
