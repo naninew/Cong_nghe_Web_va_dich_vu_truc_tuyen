@@ -896,35 +896,54 @@ async def seed_all(reset_hocvien1: bool = False) -> None:
                 print(f"[hocvien1] Importing {jp_apkg.name}...")
                 await ImportService.process_apkg_import(str(jp_apkg), u1.id, "seed_u1_jp", db)
         await _reorganize_jp_decks_into_jlpt_and_specialized(db, u1)
-        await seed_hocvien1_showcase_data(db, u1, reset_progress=reset_hocvien1)
 
-        # Ensure Knowledge Networks exist for primary N5/N4 decks if missing
-        for kn_name in (
+        # Ensure Knowledge Networks exist for primary N3/N4/N5/Specialized decks before showcase progress
+        kn_targets = (
+            "JLPT N3::Ngữ pháp",
+            "JLPT N3::Hán tự Kanji",
+            "JLPT N3::Từ vựng",
+            "JLPT N4::Ngữ pháp",
+            "JLPT N4::Hán tự Kanji",
             "JLPT N5::Ngữ pháp",
             "JLPT N5::Từ vựng",
             "JLPT N5::Hán tự Kanji",
-            "JLPT N4::Ngữ pháp",
-        ):
-            kn_deck = (
-                await db.execute(
-                    select(Deck).where(Deck.user_id == u1.id, Deck.name == kn_name)
-                )
-            ).scalars().first()
-            if not kn_deck:
-                continue
-            has_kn = (
-                await db.execute(
-                    select(KnowledgeNetwork.id).where(
-                        KnowledgeNetwork.user_id == u1.id,
-                        KnowledgeNetwork.deck_id == kn_deck.id,
+            "Tiếng Nhật Chuyên ngành::Cơ khí",
+        )
+        emb_service = EmbeddingService.instance()
+        orig_encode = emb_service.encode_texts
+        patched_offline = False
+        try:
+            for kn_name in kn_targets:
+                kn_deck = (
+                    await db.execute(
+                        select(Deck).where(Deck.user_id == u1.id, Deck.name == kn_name)
                     )
-                )
-            ).scalars().first()
-            if not has_kn:
+                ).scalars().first()
+                if not kn_deck:
+                    continue
+                has_kn = (
+                    await db.execute(
+                        select(KnowledgeNetwork.id).where(
+                            KnowledgeNetwork.user_id == u1.id,
+                            KnowledgeNetwork.deck_id == kn_deck.id,
+                        )
+                    )
+                ).scalars().first()
+                if has_kn:
+                    continue
+                if not patched_offline and not emb_service.is_available():
+                    _install_deterministic_kn_embedder()
+                    patched_offline = True
                 print(f"[hocvien1] Building Knowledge Network for {kn_deck.name}...")
-                _install_deterministic_kn_embedder()
                 await KnowledgeNetworkService.start_build_job(db, u1.id, kn_deck.id)
-                await KnowledgeNetworkService.build_deck_network(db, u1.id, kn_deck.id, f"seed_kn_{kn_deck.id}")
+                await KnowledgeNetworkService.build_deck_network(
+                    db, u1.id, kn_deck.id, f"seed_kn_{kn_deck.id}"
+                )
+        finally:
+            if patched_offline:
+                emb_service.encode_texts = orig_encode  # type: ignore[assignment]
+
+        await seed_hocvien1_showcase_data(db, u1, reset_progress=reset_hocvien1)
 
         # Account 2: GPLX A1 & B2 + Anki SM-2 + Progress + Quiz history
         u2 = await _ensure_user(

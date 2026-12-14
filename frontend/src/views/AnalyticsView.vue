@@ -6,17 +6,16 @@
       </div>
 
       <div class="flex items-center gap-2">
-        <label class="text-xs font-bold text-outline">Xem theo bộ thẻ:</label>
-        <select
-          v-model="selectedDeckId"
-          @change="onDeckSelect"
-          class="px-3 py-2 rounded-xl bg-surface-container-lowest border border-outline-variant/30 text-xs font-bold text-on-surface outline-none shadow-sm cursor-pointer max-w-xs"
-        >
-          <option :value="null">-- Chọn bộ thẻ để xem chi tiết --</option>
-          <option v-for="d in flatDecks" :key="d.id" :value="d.id">
-            {{ d.fullName }} ({{ d.total_cards.toLocaleString() }} thẻ)
-          </option>
-        </select>
+        <label class="text-xs font-bold text-outline shrink-0">Xem theo bộ thẻ:</label>
+        <div class="w-64 sm:w-72">
+          <AppSelect
+            v-model="selectedDeckId"
+            :options="deckSelectOptions"
+            placeholder="Chọn bộ thẻ để xem chi tiết..."
+            aria-label="Chọn bộ thẻ để xem chi tiết"
+            @change="onDeckSelect"
+          />
+        </div>
       </div>
     </div>
 
@@ -165,8 +164,11 @@
           class="p-4 rounded-xl bg-surface-container-low/40 border border-outline-variant/20 hover:border-primary/40 transition-all flex flex-col justify-between gap-3"
         >
           <div>
+            <p v-if="d.parentLabel" class="text-[11px] font-semibold text-primary/80 truncate">
+              {{ d.parentLabel }}
+            </p>
             <h4 class="font-bold text-sm text-on-surface truncate" :title="d.fullName">
-              {{ d.name }}
+              {{ d.displayName }}
             </h4>
             <span class="text-[11px] text-outline font-semibold">
               {{ d.total_cards.toLocaleString() }} thẻ · {{ d.counts.due }} đến hạn · {{ d.counts.new }} mới hôm nay
@@ -191,6 +193,8 @@ import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useDeckStore } from '../stores/deck';
 import api from '../api/client';
+import AppSelect from '../components/common/AppSelect.vue';
+import { buildDeckSelectOptions } from '../utils/deckOptions';
 import type { StatsOverview, DeckTree, DailyActivityPoint } from '../types';
 
 const router = useRouter();
@@ -198,6 +202,8 @@ const deckStore = useDeckStore();
 const stats = ref<StatsOverview | null>(null);
 const selectedDeckId = ref<number | null>(null);
 const loadError = ref<string | null>(null);
+
+const deckSelectOptions = computed(() => buildDeckSelectOptions(deckStore.decks));
 
 const activity14d = computed<DailyActivityPoint[]>(() => stats.value?.daily_activity_14d || []);
 const maxDailyReviews = computed(() => Math.max(1, ...activity14d.value.map((d) => d.total)));
@@ -237,12 +243,25 @@ const retentionStatus = computed(() => {
 });
 
 const flatDecks = computed(() => {
-  const result: Array<{ id: number; name: string; fullName: string; total_cards: number; counts: any }> = [];
+  const result: Array<{
+    id: number;
+    name: string;
+    displayName: string;
+    parentLabel: string;
+    fullName: string;
+    total_cards: number;
+    counts: any;
+  }> = [];
   function traverse(node: DeckTree, prefix = '') {
     const fullName = prefix ? `${prefix}::${node.name}` : node.name;
+    const parentLabel = prefix ? prefix.replace(/::/g, ' › ') : '';
+    const jlptMatch = parentLabel.match(/^JLPT (N[1-5])$/);
+    const displayName = jlptMatch ? `${node.name} ${jlptMatch[1]}` : node.name;
     result.push({
       id: node.id,
       name: node.name,
+      displayName,
+      parentLabel,
       fullName,
       total_cards: node.total_cards,
       counts: node.counts,

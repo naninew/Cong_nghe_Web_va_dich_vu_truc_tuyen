@@ -8,7 +8,7 @@
         </router-link>
         <div>
           <h1 class="text-2xl font-extrabold text-on-surface tracking-tight flex items-center gap-2">
-            <span>{{ statsData?.deck?.name || 'Thống kê bộ thẻ' }}</span>
+            <span>{{ (statsData?.deck?.name || 'Thống kê bộ thẻ').replace(/::/g, ' › ') }}</span>
           </h1>
           <p v-if="statsData?.deck?.description" class="text-xs text-on-surface-variant mt-0.5">
             {{ statsData.deck.description }}

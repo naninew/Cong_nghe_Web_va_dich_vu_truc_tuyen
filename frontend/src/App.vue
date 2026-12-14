@@ -8,8 +8,8 @@
 
     <!-- Main Content Area with sidebar offset on desktop -->
     <main
-      class="flex-1 flex flex-col"
-      :class="!isAuthPage ? 'lg:pl-60 pt-16 pb-20 lg:pb-0' : ''"
+      class="flex-1 flex flex-col transition-all duration-200"
+      :class="!isAuthPage ? (isSidebarCollapsed ? 'lg:pl-[72px] pt-16 pb-20 lg:pb-0' : 'lg:pl-60 pt-16 pb-20 lg:pb-0') : ''"
     >
       <router-view />
     </main>
@@ -24,6 +24,7 @@
 import { computed, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { useAuthStore } from './stores/auth';
+import { useSidebar } from './composables/useSidebar';
 import AppSidebar from './components/layout/AppSidebar.vue';
 import AppHeader from './components/layout/AppHeader.vue';
 import MobileBottomNav from './components/layout/MobileBottomNav.vue';
@@ -31,6 +32,7 @@ import ToastContainer from './components/common/ToastContainer.vue';
 
 const route = useRoute();
 const authStore = useAuthStore();
+const { isSidebarCollapsed } = useSidebar();
 
 const isAuthPage = computed(() => route.path === '/login');
 

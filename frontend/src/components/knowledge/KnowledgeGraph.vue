@@ -3,71 +3,73 @@
     <!-- Graph canvas -->
     <div ref="cyContainer" class="w-full h-full"></div>
 
-    <!-- Top-left graph toolbar -->
-    <div v-if="hasData" class="absolute top-3 left-3 flex flex-wrap items-center gap-1.5 z-10">
-      <button
-        type="button"
-        @click="zoomIn"
-        class="p-1.5 rounded-xl bg-white/95 border border-slate-200 text-slate-700 hover:bg-slate-50 shadow-xs cursor-pointer"
-        title="Phóng to"
-      >
-        <span class="material-symbols-outlined text-base">add</span>
-      </button>
-      <button
-        type="button"
-        @click="zoomOut"
-        class="p-1.5 rounded-xl bg-white/95 border border-slate-200 text-slate-700 hover:bg-slate-50 shadow-xs cursor-pointer"
-        title="Thu nhỏ"
-      >
-        <span class="material-symbols-outlined text-base">remove</span>
-      </button>
-      <button
-        type="button"
-        @click="fitGraph"
-        class="px-2.5 py-1.5 rounded-xl bg-white/95 border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-50 shadow-xs flex items-center gap-1 cursor-pointer"
-        title="Căn vừa màn hình"
-      >
-        <span class="material-symbols-outlined text-sm">fit_screen</span>
-        <span>Căn khung</span>
-      </button>
-      <button
-        type="button"
-        @click="cycleLabelMode"
-        class="px-2.5 py-1.5 rounded-xl bg-white/95 border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-50 shadow-xs cursor-pointer"
-      >
-        {{ labelButtonText }}
-      </button>
-      <button
-        v-if="totalNetworkNodes > 75"
-        type="button"
-        @click="emit('toggle-scope')"
-        class="px-2.5 py-1.5 rounded-xl border text-[11px] font-bold shadow-xs cursor-pointer flex items-center gap-1 transition-colors"
-        :class="
-          isClusterFocus
-            ? 'bg-indigo-50 border-indigo-200 text-primary hover:bg-indigo-100'
-            : 'bg-white/95 border-slate-200 text-slate-700 hover:bg-slate-50'
-        "
-      >
-        <span class="material-symbols-outlined text-sm">{{ isClusterFocus ? 'hub' : 'filter_center_focus' }}</span>
-        <span>{{ isClusterFocus ? `Toàn mạng (${totalNetworkNodes})` : 'Xem cụm tiêu điểm' }}</span>
-      </button>
-      <button
-        v-if="activeMasteryFilter !== null"
-        type="button"
-        @click="resetFilters"
-        class="px-2.5 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-[11px] font-bold text-primary hover:bg-indigo-100 shadow-xs cursor-pointer"
-      >
-        Bỏ lọc màu
-      </button>
-    </div>
+    <!-- Top graph toolbar + active cluster chip -->
+    <div v-if="hasData" class="absolute top-2.5 inset-x-2.5 flex items-start justify-between gap-2 z-10 pointer-events-none">
+      <div class="flex flex-wrap items-center gap-1.5 pointer-events-auto">
+        <button
+          type="button"
+          @click="zoomIn"
+          class="hidden sm:inline-flex p-1.5 rounded-xl bg-white/95 border border-slate-200 text-slate-700 hover:bg-slate-50 shadow-xs cursor-pointer"
+          title="Phóng to"
+        >
+          <span class="material-symbols-outlined text-base">add</span>
+        </button>
+        <button
+          type="button"
+          @click="zoomOut"
+          class="hidden sm:inline-flex p-1.5 rounded-xl bg-white/95 border border-slate-200 text-slate-700 hover:bg-slate-50 shadow-xs cursor-pointer"
+          title="Thu nhỏ"
+        >
+          <span class="material-symbols-outlined text-base">remove</span>
+        </button>
+        <button
+          type="button"
+          @click="fitGraph"
+          class="px-2 sm:px-2.5 py-1.5 rounded-xl bg-white/95 border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-50 shadow-xs flex items-center gap-1 cursor-pointer"
+          title="Căn vừa màn hình"
+        >
+          <span class="material-symbols-outlined text-sm">fit_screen</span>
+          <span>Căn khung</span>
+        </button>
+        <button
+          type="button"
+          @click="cycleLabelMode"
+          class="px-2 sm:px-2.5 py-1.5 rounded-xl bg-white/95 border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-50 shadow-xs cursor-pointer"
+        >
+          {{ labelButtonText }}
+        </button>
+        <button
+          v-if="totalNetworkNodes > 75"
+          type="button"
+          @click="emit('toggle-scope')"
+          class="px-2 sm:px-2.5 py-1.5 rounded-xl border text-[11px] font-bold shadow-xs cursor-pointer flex items-center gap-1 transition-colors"
+          :class="
+            isClusterFocus
+              ? 'bg-indigo-50 border-indigo-200 text-primary hover:bg-indigo-100'
+              : 'bg-white/95 border-slate-200 text-slate-700 hover:bg-slate-50'
+          "
+        >
+          <span class="material-symbols-outlined text-sm">{{ isClusterFocus ? 'hub' : 'filter_center_focus' }}</span>
+          <span>{{ isClusterFocus ? `Toàn mạng (${totalNetworkNodes})` : 'Xem cụm tiêu điểm' }}</span>
+        </button>
+        <button
+          v-if="activeMasteryFilter !== null"
+          type="button"
+          @click="resetFilters"
+          class="px-2 sm:px-2.5 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-[11px] font-bold text-primary hover:bg-indigo-100 shadow-xs cursor-pointer"
+        >
+          Bỏ lọc màu
+        </button>
+      </div>
 
-    <!-- Active Cluster Chip (top-right when no node selected) -->
-    <div
-      v-if="hasData && activeClusterName && !selectedNode"
-      class="absolute top-3 right-3 z-10 inline-flex items-center gap-1.5 rounded-xl bg-white/95 border border-indigo-200 px-3 py-1.5 text-xs font-bold text-slate-800 shadow-xs"
-    >
-      <span class="w-2 h-2 rounded-full bg-primary"></span>
-      <span class="max-w-[220px] truncate">{{ activeClusterName }}</span>
+      <!-- Active Cluster Chip (hidden on mobile when node selected, compact on mobile) -->
+      <div
+        v-if="activeClusterName && !selectedNode"
+        class="pointer-events-auto hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-white/95 border border-indigo-200 px-3 py-1.5 text-xs font-bold text-slate-800 shadow-xs shrink-0"
+      >
+        <span class="w-2 h-2 rounded-full bg-primary shrink-0"></span>
+        <span class="max-w-[220px] truncate">{{ activeClusterName }}</span>
+      </div>
     </div>
 
     <!-- Empty state -->
@@ -91,10 +93,25 @@
       <p class="text-xs font-semibold text-slate-600">Đang dựng đồ thị phân cụm...</p>
     </div>
 
-    <!-- Interactive Legend (click to filter mastery tier) -->
+    <!-- Interactive Legend (collapsible chip on mobile, expanded on sm+) -->
+    <div v-if="hasData && !selectedNode" class="sm:hidden absolute bottom-2.5 left-2.5 z-10">
+      <button
+        type="button"
+        @click="mobileLegendOpen = !mobileLegendOpen"
+        class="inline-flex items-center gap-1.5 rounded-xl bg-white/95 border border-slate-200/80 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 shadow-xs cursor-pointer"
+      >
+        <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+        <span>Mức ghi nhớ</span>
+        <span class="material-symbols-outlined text-[15px] text-slate-400">
+          {{ mobileLegendOpen ? 'expand_more' : 'expand_less' }}
+        </span>
+      </button>
+    </div>
+
     <div
       v-if="hasData"
-      class="absolute bottom-3 left-3 flex flex-col gap-1 px-2.5 py-2.5 rounded-xl bg-white/95 border border-slate-200/80 shadow-xs z-10"
+      class="absolute left-2.5 sm:left-3 flex-col gap-1 px-2.5 py-2.5 rounded-xl bg-white/95 border border-slate-200/80 shadow-xs z-10"
+      :class="mobileLegendOpen && !selectedNode ? 'bottom-12 flex sm:bottom-3' : 'hidden sm:flex sm:bottom-3'"
     >
       <span class="px-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Mức ghi nhớ</span>
       <button
@@ -113,15 +130,15 @@
       </button>
     </div>
 
-    <!-- Selected node panel -->
+    <!-- Selected node panel (bottom sheet on mobile so graph stays visible, top-right on desktop) -->
     <div
       v-if="selectedNode"
-      class="absolute top-3 right-3 w-64 max-h-[calc(100%-1.5rem)] overflow-y-auto p-3.5 rounded-xl bg-white/95 border border-slate-200 shadow-lg z-10"
+      class="absolute bottom-2 inset-x-2 max-h-[40%] sm:bottom-auto sm:left-auto sm:top-3 sm:right-3 sm:w-64 sm:max-h-[calc(100%-1.5rem)] overflow-y-auto p-3 sm:p-3.5 rounded-xl bg-white/95 border border-slate-200 shadow-lg z-10"
     >
       <div class="flex items-start justify-between gap-2 pb-2 mb-2 border-b border-surface-container-high/40">
         <div class="min-w-0">
-          <p class="text-xs font-bold text-on-surface truncate" :title="selectedNode.label">
-            {{ selectedNode.label }}
+          <p class="text-xs font-bold text-on-surface truncate" :title="stripArrowMeaning(selectedNode.label)">
+            {{ stripArrowMeaning(selectedNode.label) }}
           </p>
           <p class="text-[10px] text-outline mt-0.5">
             {{ masteryLabel(selectedNode.mastery_level) }} · Cụm #{{ selectedNode.cluster_id + 1 }} · {{ selectedNode.degree }} liên kết
@@ -142,7 +159,7 @@
           @click="focusNode(rel.id)"
           class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-xl bg-surface-container-low hover:bg-surface-container cursor-pointer transition-colors"
         >
-          <span class="text-[11px] text-on-surface truncate">{{ rel.label }}</span>
+          <span class="text-[11px] text-on-surface truncate">{{ stripArrowMeaning(rel.label) }}</span>
           <span
             class="text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0"
             :style="{ background: masteryColor(rel.mastery_level) + '22', color: masteryColor(rel.mastery_level) }"
@@ -190,6 +207,7 @@ const selectedNode = ref<KnNode | null>(null);
 const labelMode = ref<'smart' | 'all' | 'off'>('smart');
 const activeMasteryFilter = ref<KnMasteryLevel | null>(null);
 const activeClusterId = ref<number | null>(null);
+const mobileLegendOpen = ref(false);
 let cy: cytoscape.Core | null = null;
 
 const hasData = computed(() => !!props.graph && props.graph.nodes.length > 0);
@@ -345,10 +363,16 @@ function computeSeededPositions(nodes: KnNode[]): Map<string, { x: number; y: nu
   return positions;
 }
 
+function stripArrowMeaning(raw: string): string {
+  const trimmed = (raw || '').trim();
+  const arrowIdx = trimmed.indexOf('=>');
+  return arrowIdx !== -1 ? trimmed.slice(0, arrowIdx).trim() || trimmed : trimmed;
+}
+
 function compactNodeLabel(raw: string): string {
-  const clean = (raw || '').trim();
-  if (clean.length <= 24) return clean;
-  return `${clean.slice(0, 23).trimEnd()}…`;
+  const clean = stripArrowMeaning(raw);
+  if (clean.length <= 22) return clean;
+  return `${clean.slice(0, 21).trimEnd()}…`;
 }
 
 function applyLabelVisibility() {
@@ -474,6 +498,7 @@ function focusPair(fromId: number, toId: number) {
     // Also light up shared neighborhood if direct pruned edge wasn't rendered
     toEle.closedNeighborhood().removeClass('dimmed').addClass('highlighted');
   }
+  emit('select-node', toNode);
   applyLabelVisibility();
   cy.fit(pairEles, 100);
   if (cy.zoom() > 1.1) {

@@ -41,13 +41,46 @@ async def list_built_knowledge_decks(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Return deck IDs for the current user that already have a built Knowledge Network."""
+    """Return built leaf Knowledge Networks for the current user with summary counts."""
+    all_deck_names = (
+        await db.execute(select(Deck.id, Deck.name).where(Deck.user_id == user.id))
+    ).all()
+    all_names_list = [row[1] for row in all_deck_names]
+    parent_ids = {
+        int(did)
+        for did, name in all_deck_names
+        if any(other.startswith(f"{name}::") for other in all_names_list)
+    }
+
     rows = (
         await db.execute(
-            select(KnowledgeNetwork.deck_id).where(KnowledgeNetwork.user_id == user.id)
+            select(KnowledgeNetwork, Deck.name)
+            .join(Deck, Deck.id == KnowledgeNetwork.deck_id)
+            .where(KnowledgeNetwork.user_id == user.id, Deck.user_id == user.id)
+            .order_by(Deck.name.asc())
         )
-    ).scalars().all()
-    return {"deck_ids": [int(r) for r in rows]}
+    ).all()
+
+    networks = []
+    deck_ids = []
+    for kn, deck_name in rows:
+        did = int(kn.deck_id)
+        if did in parent_ids:
+            continue
+        deck_ids.append(did)
+        networks.append(
+            {
+                "deck_id": did,
+                "name": deck_name,
+                "card_count": int(kn.card_count or 0),
+                "edge_count": int(kn.edge_count or 0),
+                "model": kn.model,
+                "built_at": kn.built_at.isoformat() if kn.built_at else None,
+            }
+        )
+
+    networks.sort(key=lambda item: (item["edge_count"] == 0, -item["edge_count"], item["name"]))
+    return {"deck_ids": deck_ids, "networks": networks}
 
 
 @router.post("/decks/{deck_id}/build")
@@ -73,8 +106,17 @@ async def build_knowledge_network(
             ),
         )
 
-    # Guard against decks that are far too large to be embedded in one go.
+    # Disallow building mixed parent folder decks; only leaf decks should have a network.
     deck_ids = await DeckService.get_deck_and_child_ids(db, user.id, deck_id)
+    if len(deck_ids) > 1:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "Bộ thẻ này là thư mục tổng hợp nhiều chuyên mục con (Kanji, Từ vựng, Ngữ pháp...). "
+                "Hãy chọn từng bộ thẻ con bên trong để xây dựng Mạng tri thức AI."
+            ),
+        )
+
     total_cards = (
         await db.execute(
             select(func.count(Card.id)).where(

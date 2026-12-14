@@ -1,11 +1,12 @@
 <template>
   <header
-    class="fixed top-0 right-0 left-0 lg:left-60 z-30 h-16 bg-white/90 backdrop-blur-md border-b border-slate-100 px-4 sm:px-6 flex items-center justify-between gap-3"
+    class="fixed top-0 right-0 left-0 z-30 h-16 bg-white/90 backdrop-blur-md border-b border-slate-100 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3 transition-all duration-200"
+    :class="isSidebarCollapsed ? 'lg:left-[72px]' : 'lg:left-60'"
   >
     <!-- Mobile Brand -->
     <router-link to="/dashboard" class="flex lg:hidden items-center gap-2 shrink-0">
       <img src="/memora-icon.png" alt="Memora" class="h-8 w-8 object-contain" />
-      <span class="font-extrabold text-base text-slate-900">Memora</span>
+      <span class="hidden sm:inline font-extrabold text-base text-slate-900">Memora</span>
     </router-link>
 
     <!-- Interactive Search Input -->
@@ -37,15 +38,15 @@
     </form>
 
     <!-- Right Controls: Streak + XP + Account Menu -->
-    <div class="flex items-center gap-2.5 shrink-0">
+    <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
       <div
-        class="inline-flex items-center gap-1.5 rounded-full bg-tertiary-fixed px-3 py-1.5 text-xs font-extrabold text-on-tertiary-fixed"
+        class="inline-flex items-center gap-1 sm:gap-1.5 rounded-full bg-tertiary-fixed px-2.5 sm:px-3 py-1.5 text-xs font-extrabold text-on-tertiary-fixed"
         title="Chuỗi ngày học liên tiếp"
       >
         <span class="material-symbols-outlined text-[16px] text-amber-700" aria-hidden="true">
           local_fire_department
         </span>
-        <span>{{ authStore.user?.streak_days || 0 }} ngày</span>
+        <span>{{ authStore.user?.streak_days || 0 }}<span class="hidden sm:inline"> ngày</span></span>
       </div>
 
       <div
@@ -128,11 +129,13 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '../../stores/auth';
+import { useSidebar } from '../../composables/useSidebar';
 import AppAvatar from '../common/AppAvatar.vue';
 
 const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
+const { isSidebarCollapsed } = useSidebar();
 
 const searchQuery = ref((route.query.search as string) || '');
 const menuOpen = ref(false);

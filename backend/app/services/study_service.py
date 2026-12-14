@@ -296,6 +296,17 @@ class StudyService:
                     meaning = item["value"]
                     break
 
+        # Separate inline "pattern => meaning" titles so the front face doesn't spoil the answer
+        if "=>" in term:
+            left_term, right_meaning = [p.strip() for p in term.split("=>", 1)]
+            if left_term and right_meaning:
+                term = left_term
+                if meaning:
+                    if right_meaning.lower() not in meaning.lower():
+                        meaning = f"{right_meaning} — {meaning}"
+                else:
+                    meaning = right_meaning
+
         examples: List[str] = []
         example_raw = ""
         for key in ["example", "examples", "sentence", "sentences", "ví dụ", "vidu", "notes"]:
