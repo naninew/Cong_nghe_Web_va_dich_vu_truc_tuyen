@@ -18,6 +18,8 @@ from ...models.user import User
 from ...models.deck import Deck, DailyDeckProgress
 from ...models.card import Card, Revlog
 from ...core.deps import get_current_user
+from ...core.config import settings
+from ...core.cache import cache_store
 from ...services.deck_service import DeckService
 from ...services.study_service import StudyService
 
@@ -66,6 +68,12 @@ async def get_overview_stats(
     db: AsyncSession = Depends(get_db),
 ):
     """Retrieve bento dashboard statistics: streak, XP, due cards, weak cards, and 14-day trend."""
+    cache_key = f"memora:stats_overview:{user.id}"
+    if settings.REDIS_URL:
+        cached = await cache_store.get_json(cache_key)
+        if cached is not None:
+            return cached
+
     now_ts, today_days, day_start_dt = StudyService.get_day_timing()
 
     stmt = (
@@ -164,7 +172,7 @@ async def get_overview_stats(
 
     daily_target = user.daily_goal or 50
 
-    return {
+    payload = {
         "user": {
             "name": user.display_name,
             "username": user.username,
@@ -188,6 +196,9 @@ async def get_overview_stats(
         "retention_rate": retention_rate,
         "daily_activity_14d": daily_activity_14d,
     }
+    if settings.REDIS_URL:
+        await cache_store.set_json(cache_key, payload, ttl_seconds=15)
+    return payload
 
 
 def _clean_plain_text(html: Optional[str]) -> str:

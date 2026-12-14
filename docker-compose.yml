@@ -9,17 +9,40 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-memora_secret_password}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-memora_user} -d ${POSTGRES_DB:-memora_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     networks:
       - memora_net
 
-  backend:
+  redis:
+    image: redis:7-alpine
+    container_name: memora_redis
+    restart: always
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - memora_net
+
+  backend_1: &backend_base
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: memora_backend
+    container_name: memora_backend_1
     restart: always
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-memora_user}:${POSTGRES_PASSWORD:-memora_secret_password}@postgres:5432/${POSTGRES_DB:-memora_db}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      INSTANCE_NAME: backend-1
       SECRET_KEY: ${SECRET_KEY:-e83b4c1945a0b41f89c6d3215f76b1049c32f8b5a120ef7289d0c64819a3ef21}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
@@ -33,10 +56,37 @@ services:
       - ./backend/app:/app/app
       - media_storage:/app/media
       - ./backend/models:/app/models
+      - ./Anki_format_datasets:/Anki_format_datasets:ro
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     networks:
       - memora_net
+
+  backend_2:
+    <<: *backend_base
+    container_name: memora_backend_2
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-memora_user}:${POSTGRES_PASSWORD:-memora_secret_password}@postgres:5432/${POSTGRES_DB:-memora_db}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      INSTANCE_NAME: backend-2
+      SECRET_KEY: ${SECRET_KEY:-e83b4c1945a0b41f89c6d3215f76b1049c32f8b5a120ef7289d0c64819a3ef21}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      ENABLE_DEV_LOGIN: ${ENABLE_DEV_LOGIN:-true}
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      EMBEDDING_MODEL_NAME: ${EMBEDDING_MODEL_NAME:-BAAI/bge-m3}
+      EMBEDDING_MODEL_PATH: ${EMBEDDING_MODEL_PATH:-/app/models/bge-m3}
+      EMBEDDING_DEVICE: ${EMBEDDING_DEVICE:-cpu}
+      HF_HOME: ${HF_HOME:-/app/models/hf}
 
   frontend:
     build:
@@ -44,6 +94,11 @@ services:
       dockerfile: Dockerfile
     container_name: memora_frontend
     restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:80/ >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
     networks:
       - memora_net
 
@@ -60,13 +115,23 @@ services:
       - ./nginx/certbot-www:/var/www/certbot:ro
       - media_storage:/var/www/media:ro
     depends_on:
-      - backend
-      - frontend
+      backend_1:
+        condition: service_healthy
+      backend_2:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:80/api/health >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
     networks:
       - memora_net
 
 volumes:
   postgres_data:
+  redis_data:
   media_storage:
 
 networks:

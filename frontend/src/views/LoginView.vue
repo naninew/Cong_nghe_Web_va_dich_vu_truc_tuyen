@@ -6,15 +6,10 @@
 
     <div class="w-full max-w-md bg-surface-container-lowest rounded-2xl p-8 border border-outline-variant/30 shadow-xl relative z-10 flex flex-col gap-6">
       <!-- App Brand Logo -->
-      <div class="flex flex-col items-center text-center gap-3">
-        <div class="w-14 h-14 rounded-2xl bg-primary text-on-primary flex items-center justify-center shadow-lg shadow-primary/20">
-          <span class="material-symbols-outlined text-3xl">psychology</span>
-        </div>
+      <div class="flex flex-col items-center text-center gap-2.5">
+        <img src="/memora-icon.png" alt="Memora" class="w-16 h-16 object-contain" />
         <div class="flex flex-col gap-1">
-          <h1 class="text-2xl font-extrabold text-on-surface tracking-tight">Chào mừng đến với Memora</h1>
-          <p class="text-xs text-on-surface-variant max-w-xs">
-            Nền tảng học thẻ ghi nhớ lặp lại ngắt quãng chuẩn Anki và trò chơi ôn tập tương tác.
-          </p>
+          <h1 class="text-2xl font-extrabold text-on-surface tracking-tight">Memora</h1>
         </div>
       </div>
 
@@ -23,7 +18,7 @@
         <button
           type="button"
           @click="switchMode('login')"
-          class="py-2 rounded-lg transition-all"
+          class="py-2 rounded-xl transition-all"
           :class="mode === 'login' ? 'bg-primary text-on-primary shadow-sm' : 'text-on-surface-variant hover:text-on-surface'"
         >
           Đăng nhập
@@ -31,7 +26,7 @@
         <button
           type="button"
           @click="switchMode('register')"
-          class="py-2 rounded-lg transition-all"
+          class="py-2 rounded-xl transition-all"
           :class="mode === 'register' ? 'bg-primary text-on-primary shadow-sm' : 'text-on-surface-variant hover:text-on-surface'"
         >
           Tạo tài khoản mới

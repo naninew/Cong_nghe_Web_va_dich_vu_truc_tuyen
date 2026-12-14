@@ -22,6 +22,9 @@ export const useAuthStore = defineStore('auth', () => {
     token.value = res.data.access_token;
     user.value = res.data.user;
     localStorage.setItem('memora_access_token', res.data.access_token);
+    if (res.data.refresh_token) {
+      localStorage.setItem('memora_refresh_token', res.data.refresh_token);
+    }
     return res.data;
   }
 
@@ -30,6 +33,9 @@ export const useAuthStore = defineStore('auth', () => {
     token.value = res.data.access_token;
     user.value = res.data.user;
     localStorage.setItem('memora_access_token', res.data.access_token);
+    if (res.data.refresh_token) {
+      localStorage.setItem('memora_refresh_token', res.data.refresh_token);
+    }
     return res.data;
   }
 
@@ -49,6 +55,7 @@ export const useAuthStore = defineStore('auth', () => {
     token.value = null;
     user.value = null;
     localStorage.removeItem('memora_access_token');
+    localStorage.removeItem('memora_refresh_token');
   }
 
   return {

@@ -17,6 +17,7 @@ export const useGameStore = defineStore('game', () => {
   const isLoading = ref(false);
   const activeMode = ref<string>('classic');
   const activeDirection = ref<string>('front_to_back');
+  const aiDistractorsUsed = ref(false);
 
   const currentQuestion = computed(() => {
     if (currentIndex.value < questions.value.length) {
@@ -37,7 +38,8 @@ export const useGameStore = defineStore('game', () => {
     direction: string = 'front_to_back',
     questionField?: string | null,
     answerField?: string | null,
-    hintField?: string | null
+    hintField?: string | null,
+    smartDistractors: boolean = true
   ) {
     isLoading.value = true;
     score.value = 0;
@@ -48,6 +50,7 @@ export const useGameStore = defineStore('game', () => {
     isSubmittingChoice.value = false;
     lastAnswerResult.value = null;
     finalResult.value = null;
+    aiDistractorsUsed.value = false;
     activeMode.value = mode;
     activeDirection.value = direction;
 
@@ -57,6 +60,7 @@ export const useGameStore = defineStore('game', () => {
         srs_sync: srsSync,
         mode: mode,
         direction: direction,
+        smart_distractors: smartDistractors,
       };
       if (deckId) payload.deck_id = deckId;
       if (questionField) payload.question_field = questionField;
@@ -66,6 +70,7 @@ export const useGameStore = defineStore('game', () => {
       const res = await api.post('/games/start', payload);
       sessionId.value = res.data.session_id;
       questions.value = res.data.questions;
+      aiDistractorsUsed.value = Boolean(res.data.ai_distractors_used);
       return res.data;
     } finally {
       isLoading.value = false;
@@ -174,6 +179,7 @@ export const useGameStore = defineStore('game', () => {
     isLoading,
     activeMode,
     activeDirection,
+    aiDistractorsUsed,
     startGame,
     fetchDeckFields,
     fetchGameResult,

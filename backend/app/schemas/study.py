@@ -103,6 +103,7 @@ class QuizQuestion(BaseModel):
     direction: str = "front_to_back"
     options: List[QuizOption]
     is_native_mcq: bool = False
+    ai_distractors_used: bool = False
 
 
 class StartGameRequest(BaseModel):
@@ -114,6 +115,7 @@ class StartGameRequest(BaseModel):
     question_field: Optional[str] = None
     answer_field: Optional[str] = None
     hint_field: Optional[str] = None
+    smart_distractors: bool = True
 
 
 class StartGameResponse(BaseModel):
@@ -121,6 +123,7 @@ class StartGameResponse(BaseModel):
     deck_id: int
     total_questions: int
     questions: List[QuizQuestion]
+    ai_distractors_used: bool = False
 
 
 class SubmitGameAnswerRequest(BaseModel):

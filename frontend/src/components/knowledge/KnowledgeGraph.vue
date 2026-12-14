@@ -1,5 +1,5 @@
 <template>
-  <div class="relative w-full h-full rounded-2xl overflow-hidden border border-outline-variant/25 bg-surface-container-lowest">
+  <div class="relative w-full h-full rounded-xl overflow-hidden border border-outline-variant/25 bg-surface-container-lowest">
     <!-- Graph canvas -->
     <div ref="cyContainer" class="w-full h-full"></div>
 
@@ -8,7 +8,7 @@
       <button
         type="button"
         @click="zoomIn"
-        class="p-1.5 rounded-lg bg-surface-container-lowest/90 border border-outline-variant/25 text-on-surface hover:bg-surface-container shadow-sm"
+        class="p-1.5 rounded-xl bg-surface-container-lowest/90 border border-outline-variant/25 text-on-surface hover:bg-surface-container shadow-sm"
         title="Phóng to"
       >
         <span class="material-symbols-outlined text-base">add</span>
@@ -16,7 +16,7 @@
       <button
         type="button"
         @click="zoomOut"
-        class="p-1.5 rounded-lg bg-surface-container-lowest/90 border border-outline-variant/25 text-on-surface hover:bg-surface-container shadow-sm"
+        class="p-1.5 rounded-xl bg-surface-container-lowest/90 border border-outline-variant/25 text-on-surface hover:bg-surface-container shadow-sm"
         title="Thu nhỏ"
       >
         <span class="material-symbols-outlined text-base">remove</span>
@@ -24,7 +24,7 @@
       <button
         type="button"
         @click="fitGraph"
-        class="px-2.5 py-1.5 rounded-lg bg-surface-container-lowest/90 border border-outline-variant/25 text-[11px] font-bold text-on-surface hover:bg-surface-container shadow-sm flex items-center gap-1"
+        class="px-2.5 py-1.5 rounded-xl bg-surface-container-lowest/90 border border-outline-variant/25 text-[11px] font-bold text-on-surface hover:bg-surface-container shadow-sm flex items-center gap-1"
         title="Căn vừa màn hình"
       >
         <span class="material-symbols-outlined text-sm">fit_screen</span>
@@ -33,7 +33,7 @@
       <button
         type="button"
         @click="toggleLabels"
-        class="px-2.5 py-1.5 rounded-lg bg-surface-container-lowest/90 border border-outline-variant/25 text-[11px] font-bold text-on-surface hover:bg-surface-container shadow-sm"
+        class="px-2.5 py-1.5 rounded-xl bg-surface-container-lowest/90 border border-outline-variant/25 text-[11px] font-bold text-on-surface hover:bg-surface-container shadow-sm"
       >
         {{ showLabels ? 'Ẩn nhãn' : 'Hiện nhãn' }}
       </button>
@@ -115,7 +115,7 @@
           v-for="rel in relatedCards"
           :key="rel.id"
           @click="focusNode(rel.id)"
-          class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container cursor-pointer transition-colors"
+          class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-xl bg-surface-container-low hover:bg-surface-container cursor-pointer transition-colors"
         >
           <span class="text-[11px] text-on-surface truncate">{{ rel.label }}</span>
           <span

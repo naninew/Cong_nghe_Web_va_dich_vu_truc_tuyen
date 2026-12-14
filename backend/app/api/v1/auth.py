@@ -2,7 +2,10 @@
 Authentication Endpoints: Username/Password Registration, Login, Token Refresh, Profile.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status
+import os
+import uuid
+from pathlib import Path
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy import update
@@ -27,10 +30,13 @@ from ...core.security import (
     decode_token,
 )
 from ...core.deps import get_current_user
+from ...core.config import settings
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-DEFAULT_AVATAR = "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150"
+DEFAULT_AVATAR = None
+ALLOWED_AVATAR_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+MAX_AVATAR_BYTES = 2 * 1024 * 1024
 
 
 def _issue_tokens(user: User) -> TokenResponse:
@@ -186,7 +192,7 @@ async def update_current_user_profile(
         user.email = clean_email
 
     if req.avatar_url is not None:
-        user.avatar_url = req.avatar_url
+        user.avatar_url = req.avatar_url.strip() or None
 
     if req.daily_goal is not None:
         if req.daily_goal < 1 or req.daily_goal > 500:
@@ -228,6 +234,56 @@ async def update_current_user_profile(
                 for d in unconfigured_decks:
                     d.config_id = default_cfg.id
 
+    await db.commit()
+    await db.refresh(user)
+    return UserResponse.model_validate(user)
+
+
+@router.post("/avatar", response_model=UserResponse)
+async def upload_user_avatar(
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Upload a profile avatar image (max 2MB) and store it in shared media storage."""
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in ALLOWED_AVATAR_EXTS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Định dạng ảnh không hỗ trợ. Vui lòng chọn PNG, JPG, WEBP hoặc GIF.",
+        )
+
+    content = await file.read()
+    if not content:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Tệp ảnh rỗng.",
+        )
+    if len(content) > MAX_AVATAR_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Dung lượng ảnh vượt quá 2MB.",
+        )
+
+    avatars_dir = os.path.join(settings.MEDIA_DIR, "avatars")
+    os.makedirs(avatars_dir, exist_ok=True)
+
+    # Remove old locally uploaded avatar if present
+    if user.avatar_url and user.avatar_url.startswith("/media/avatars/"):
+        old_name = Path(user.avatar_url).name
+        old_path = os.path.join(avatars_dir, old_name)
+        if os.path.isfile(old_path):
+            try:
+                os.remove(old_path)
+            except OSError:
+                pass
+
+    filename = f"{user.id}_{uuid.uuid4().hex[:8]}{ext}"
+    save_path = os.path.join(avatars_dir, filename)
+    with open(save_path, "wb") as out_file:
+        out_file.write(content)
+
+    user.avatar_url = f"/media/avatars/{filename}"
     await db.commit()
     await db.refresh(user)
     return UserResponse.model_validate(user)

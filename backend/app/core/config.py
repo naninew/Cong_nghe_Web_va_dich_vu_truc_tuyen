@@ -24,13 +24,17 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_SECRET: str = ""
     ENABLE_DEV_LOGIN: bool = True
 
-    # Database
+    # Database & Cache
     DATABASE_URL: str = "sqlite+aiosqlite:///./memora.db"
     # When deployed with postgres: postgresql+asyncpg://postgres:postgres_secret@postgres:5432/memora_db
+    REDIS_URL: str = ""
+    INSTANCE_NAME: str = ""
 
     # CORS
     CORS_ORIGINS: List[str] = [
         "http://localhost",
+        "https://localhost",
+        "http://127.0.0.1",
         "http://localhost:3000",
         "http://localhost:5173",
         "http://localhost:8080",

@@ -1,94 +1,121 @@
 <template>
-  <header class="fixed top-0 right-0 left-0 lg:left-[260px] h-[70px] bg-surface-container-lowest/80 backdrop-blur-md z-30 flex items-center justify-between px-4 sm:px-8 border-b border-outline-variant/20">
-    <!-- Left: Mobile Brand & Search -->
-    <div class="flex items-center gap-3">
-      <router-link to="/dashboard" class="flex lg:hidden items-center gap-2">
-        <div class="w-8 h-8 rounded-lg bg-primary flex items-center justify-center text-on-primary">
-          <span class="material-symbols-outlined text-lg">psychology</span>
-        </div>
-        <span class="font-bold text-lg text-on-surface">Memora</span>
-      </router-link>
+  <header
+    class="fixed top-0 right-0 left-0 lg:left-60 z-30 h-16 bg-white/90 backdrop-blur-md border-b border-slate-100 px-4 sm:px-6 flex items-center justify-between gap-3"
+  >
+    <!-- Mobile Brand -->
+    <router-link to="/dashboard" class="flex lg:hidden items-center gap-2 shrink-0">
+      <img src="/memora-icon.png" alt="Memora" class="h-8 w-8 object-contain" />
+      <span class="font-extrabold text-base text-slate-900">Memora</span>
+    </router-link>
 
-      <router-link to="/browse" class="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-surface-container-low text-on-surface-variant text-xs w-72 border border-outline-variant/20 hover:border-primary/40 transition-colors">
-        <span class="material-symbols-outlined text-base">search</span>
-        <span class="text-outline text-xs">Tìm kiếm thẻ, bộ thẻ, nhãn...</span>
-      </router-link>
-    </div>
+    <!-- Interactive Search Input -->
+    <form class="flex-1 max-w-md" @submit.prevent="submitSearch">
+      <div class="relative flex items-center">
+        <span
+          class="material-symbols-outlined absolute left-3 text-[18px] text-slate-400 pointer-events-none"
+          aria-hidden="true"
+        >
+          search
+        </span>
+        <input
+          v-model="searchQuery"
+          type="search"
+          placeholder="Tìm từ vựng, thẻ hoặc bộ thẻ..."
+          aria-label="Tìm kiếm thẻ"
+          class="w-full rounded-xl bg-slate-100/80 border border-transparent pl-9 pr-8 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:bg-white focus:border-primary/40 focus:outline-none transition-all"
+        />
+        <button
+          v-if="searchQuery"
+          type="button"
+          class="absolute right-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+          aria-label="Xóa tìm kiếm"
+          @click="searchQuery = ''"
+        >
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
+        </button>
+      </div>
+    </form>
 
-    <!-- Right: Telemetry -->
-    <div class="flex items-center gap-3 sm:gap-4">
-      <!-- Streak Flame -->
-      <div class="flex items-center gap-1.5 px-3 py-1 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-xs font-bold shadow-sm">
-        <span class="material-symbols-outlined text-amber-700 text-base leading-none">local_fire_department</span>
+    <!-- Right Controls: Streak + XP + Account Menu -->
+    <div class="flex items-center gap-2.5 shrink-0">
+      <div
+        class="inline-flex items-center gap-1.5 rounded-full bg-tertiary-fixed px-3 py-1.5 text-xs font-extrabold text-on-tertiary-fixed"
+        title="Chuỗi ngày học liên tiếp"
+      >
+        <span class="material-symbols-outlined text-[16px] text-amber-700" aria-hidden="true">
+          local_fire_department
+        </span>
         <span>{{ authStore.user?.streak_days || 0 }} ngày</span>
       </div>
 
-      <!-- XP Badge -->
-      <div class="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-fixed text-on-secondary-fixed text-xs font-bold shadow-sm">
-        <span class="material-symbols-outlined text-base leading-none">bolt</span>
+      <div
+        class="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-secondary-fixed px-3 py-1.5 text-xs font-extrabold text-on-secondary-fixed"
+        title="Điểm kinh nghiệm tích lũy"
+      >
+        <span class="material-symbols-outlined text-[16px] text-emerald-800" aria-hidden="true">
+          bolt
+        </span>
         <span>{{ authStore.user?.xp || 0 }} XP</span>
       </div>
 
-      <!-- Profile Avatar with Dropdown Menu -->
-      <div class="relative">
+      <!-- Profile Dropdown -->
+      <div ref="menuRef" class="relative">
         <button
-          @click="showDropdown = !showDropdown"
-          class="flex items-center gap-2 pl-2 focus:outline-none cursor-pointer group"
+          type="button"
+          class="flex items-center gap-2.5 rounded-full p-1 pr-2 hover:bg-slate-100 transition-colors cursor-pointer"
+          aria-haspopup="menu"
+          :aria-expanded="menuOpen"
+          @click="menuOpen = !menuOpen"
         >
-          <img
-            :src="authStore.user?.avatar_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100'"
-            alt="Ảnh đại diện"
-            class="w-8 h-8 rounded-full object-cover ring-2 ring-primary/20 group-hover:ring-primary transition-all"
+          <AppAvatar
+            :src="authStore.user?.avatar_url"
+            :name="authStore.user?.display_name || authStore.user?.username"
+            size="sm"
           />
-          <div class="hidden md:flex flex-col text-left">
-            <span class="text-xs font-bold text-on-surface leading-tight">{{ authStore.user?.display_name || 'Học viên' }}</span>
-            <span class="text-[10px] text-outline font-semibold">@{{ authStore.user?.username || 'memora' }}</span>
+          <div class="hidden sm:flex flex-col text-left leading-tight">
+            <span class="text-xs font-bold text-slate-900 max-w-[130px] truncate">
+              {{ authStore.user?.display_name || 'Học viên' }}
+            </span>
+            <span class="text-[11px] font-medium text-slate-500 max-w-[130px] truncate">
+              @{{ authStore.user?.username || 'memora' }}
+            </span>
           </div>
-          <span class="material-symbols-outlined text-outline text-sm">expand_more</span>
+          <span class="material-symbols-outlined text-[18px] text-slate-500" aria-hidden="true">
+            expand_more
+          </span>
         </button>
 
-        <!-- Dropdown Menu -->
         <div
-          v-if="showDropdown"
-          class="absolute right-0 mt-2 w-60 rounded-2xl bg-surface-container-lowest border border-outline-variant/30 shadow-xl py-2 z-50 flex flex-col gap-1"
-          @click="showDropdown = false"
+          v-if="menuOpen"
+          role="menu"
+          class="absolute right-0 mt-2 w-56 rounded-xl bg-white border border-slate-100 shadow-xl py-2 z-50"
         >
-          <div class="px-4 py-2 border-b border-surface-container-high/40">
-            <p class="font-bold text-xs text-on-surface truncate">{{ authStore.user?.display_name }}</p>
-            <p class="text-[10px] text-outline font-mono truncate">@{{ authStore.user?.username || authStore.user?.email }}</p>
+          <div class="px-4 py-2.5 border-b border-slate-100">
+            <p class="text-sm font-bold text-slate-900 truncate">
+              {{ authStore.user?.display_name || 'Học viên' }}
+            </p>
+            <p class="text-xs text-slate-500 truncate">@{{ authStore.user?.username || 'memora' }}</p>
           </div>
 
           <router-link
             to="/profile"
-            class="flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-on-surface hover:bg-surface-container transition-colors"
+            role="menuitem"
+            class="flex items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors"
+            @click="menuOpen = false"
           >
-            <span class="material-symbols-outlined text-base text-primary">person</span>
+            <span class="material-symbols-outlined text-[18px] text-slate-500" aria-hidden="true">
+              person
+            </span>
             <span>Hồ sơ & Cài đặt</span>
           </router-link>
 
-          <router-link
-            to="/browse"
-            class="flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-on-surface hover:bg-surface-container transition-colors"
-          >
-            <span class="material-symbols-outlined text-base text-secondary">style</span>
-            <span>Duyệt thẻ</span>
-          </router-link>
-
-          <router-link
-            to="/study?filter_mode=lapsed_only"
-            class="flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-amber-700 hover:bg-amber-50 transition-colors"
-          >
-            <span class="material-symbols-outlined text-base">replay</span>
-            <span>Ôn tập thẻ yếu</span>
-          </router-link>
-
-          <div class="border-t border-surface-container-high/40 my-1"></div>
-
           <button
+            type="button"
+            role="menuitem"
+            class="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50 transition-colors cursor-pointer text-left"
             @click="handleLogout"
-            class="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-error hover:bg-error-container/20 transition-colors text-left"
           >
-            <span class="material-symbols-outlined text-base">logout</span>
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">logout</span>
             <span>Đăng xuất</span>
           </button>
         </div>
@@ -98,16 +125,58 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '../../stores/auth';
+import AppAvatar from '../common/AppAvatar.vue';
 
+const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
-const showDropdown = ref(false);
+
+const searchQuery = ref((route.query.search as string) || '');
+const menuOpen = ref(false);
+const menuRef = ref<HTMLElement | null>(null);
+
+watch(
+  () => route.query.search,
+  (val) => {
+    if (typeof val === 'string') {
+      searchQuery.value = val;
+    }
+  }
+);
+
+function submitSearch() {
+  const q = searchQuery.value.trim();
+  router.push(q ? { path: '/browse', query: { search: q } } : { path: '/browse' });
+}
 
 function handleLogout() {
+  menuOpen.value = false;
   authStore.logout();
   router.push('/login');
 }
+
+function onDocumentClick(event: MouseEvent) {
+  if (menuOpen.value && menuRef.value && !menuRef.value.contains(event.target as Node)) {
+    menuOpen.value = false;
+  }
+}
+
+function onKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && menuOpen.value) {
+    menuOpen.value = false;
+  }
+}
+
+onMounted(() => {
+  document.addEventListener('click', onDocumentClick);
+  window.addEventListener('keydown', onKeydown);
+});
+
+onBeforeUnmount(() => {
+  document.removeEventListener('click', onDocumentClick);
+  window.removeEventListener('keydown', onKeydown);
+});
 </script>

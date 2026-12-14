@@ -94,7 +94,7 @@ async def get_build_job_status(
     user: User = Depends(get_current_user),
 ):
     """Poll the progress of a knowledge-network build job."""
-    job = KnowledgeNetworkService.get_job_status(job_id)
+    job = await KnowledgeNetworkService.get_job_status_async(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
     return job

@@ -42,7 +42,11 @@ from app.services.kn.embedding import EmbeddingService
 from app.services.kn.graph_service import KnowledgeNetworkService
 from app.services.study_service import StudyService
 
-DATASETS_DIR = ROOT_DIR / "Anki_format_datasets"
+DATASETS_DIR = (
+    ROOT_DIR / "Anki_format_datasets"
+    if (ROOT_DIR / "Anki_format_datasets").exists()
+    else Path("/Anki_format_datasets")
+)
 DEFAULT_PW = "Memora@123"
 
 

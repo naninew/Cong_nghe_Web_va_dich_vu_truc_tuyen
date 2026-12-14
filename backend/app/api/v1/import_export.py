@@ -77,7 +77,7 @@ async def get_import_status(
     user: User = Depends(get_current_user),
 ):
     """Poll import job progress status (scoped to owner)."""
-    status_info = ImportService.get_job_status(job_id, user_id=user.id)
+    status_info = await ImportService.get_job_status_async(job_id, user_id=user.id)
     if not status_info:
         raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình import.")
     return ImportJobStatusResponse(**status_info)

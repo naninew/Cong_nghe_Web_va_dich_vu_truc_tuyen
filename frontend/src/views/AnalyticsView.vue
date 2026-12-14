@@ -2,8 +2,7 @@
   <div class="w-full max-w-7xl mx-auto px-4 sm:px-8 py-8 flex flex-col gap-8 pb-24 lg:pb-8">
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
       <div>
-        <h1 class="text-2xl font-extrabold text-on-surface tracking-tight">Thống kê học tập & Hiệu suất ghi nhớ</h1>
-        <p class="text-xs text-on-surface-variant">Theo dõi tỷ lệ ghi nhớ, xu hướng ôn tập 14 ngày gần nhất và báo cáo chi tiết từng bộ thẻ.</p>
+        <h1 class="text-2xl font-extrabold text-on-surface tracking-tight">Tiến độ học tập</h1>
       </div>
 
       <div class="flex items-center gap-2">
@@ -32,7 +31,7 @@
       <button
         @click="loadAnalyticsData"
         type="button"
-        class="px-3 py-1 rounded-lg bg-error text-white text-[11px] font-bold hover:opacity-90 transition-opacity shrink-0"
+        class="px-3 py-1 rounded-xl bg-error text-white text-[11px] font-bold hover:opacity-90 transition-opacity shrink-0"
       >
         Thử lại
       </button>
@@ -40,7 +39,7 @@
 
     <!-- Analytics Bento Grid -->
     <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-      <div class="bg-surface-container-lowest rounded-2xl p-6 border border-outline-variant/20 shadow-sm flex flex-col justify-between">
+      <div class="bg-surface-container-lowest rounded-xl p-6 border border-outline-variant/20 shadow-sm flex flex-col justify-between">
         <span class="text-xs font-bold uppercase text-outline">Tỷ lệ nhớ thực tế</span>
         <div class="my-4">
           <span class="text-4xl font-extrabold text-secondary">
@@ -56,7 +55,7 @@
         </div>
       </div>
 
-      <div class="bg-surface-container-lowest rounded-2xl p-6 border border-outline-variant/20 shadow-sm flex flex-col justify-between">
+      <div class="bg-surface-container-lowest rounded-xl p-6 border border-outline-variant/20 shadow-sm flex flex-col justify-between">
         <span class="text-xs font-bold uppercase text-outline">Tổng thẻ trong hệ thống</span>
         <div class="my-4">
           <span class="text-4xl font-extrabold text-on-surface">{{ (stats?.total_cards ?? 0).toLocaleString() }}</span>
@@ -70,7 +69,7 @@
         </div>
       </div>
 
-      <div class="bg-surface-container-lowest rounded-2xl p-6 border border-outline-variant/20 shadow-sm flex flex-col justify-between">
+      <div class="bg-surface-container-lowest rounded-xl p-6 border border-outline-variant/20 shadow-sm flex flex-col justify-between">
         <span class="text-xs font-bold uppercase text-outline">Chuỗi ngày học liên tục</span>
         <div class="my-4">
           <span class="text-4xl font-extrabold text-amber-700">{{ stats?.user.streak_days ?? 0 }} ngày</span>
@@ -89,7 +88,7 @@
     </div>
 
     <!-- 14-Day Activity Chart -->
-    <div v-if="activity14d.length" class="bg-surface-container-lowest rounded-2xl p-6 border border-outline-variant/20 shadow-sm flex flex-col gap-4">
+    <div v-if="activity14d.length" class="bg-surface-container-lowest rounded-xl p-6 border border-outline-variant/20 shadow-sm flex flex-col gap-4">
       <div class="flex items-center justify-between pb-3 border-b border-surface-container-high/40">
         <div class="flex items-center gap-2 text-on-surface font-extrabold text-base">
           <span class="material-symbols-outlined text-primary">bar_chart</span>
@@ -127,7 +126,7 @@
     </div>
 
     <!-- Quick Links to Deck Stats -->
-    <div class="bg-surface-container-lowest rounded-2xl p-6 border border-outline-variant/20 shadow-sm flex flex-col gap-4">
+    <div class="bg-surface-container-lowest rounded-xl p-6 border border-outline-variant/20 shadow-sm flex flex-col gap-4">
       <div class="flex items-center justify-between pb-3 border-b border-surface-container-high/40">
         <div class="flex items-center gap-2 text-on-surface font-extrabold text-base">
           <span class="material-symbols-outlined text-primary">donut_large</span>
@@ -142,7 +141,7 @@
         v-if="!deckStore.isLoading && flatDecks.length === 0"
         class="py-8 text-center flex flex-col items-center gap-3"
       >
-        <div class="w-12 h-12 rounded-2xl bg-primary-fixed/40 text-primary flex items-center justify-center">
+        <div class="w-12 h-12 rounded-xl bg-primary-fixed/40 text-primary flex items-center justify-center">
           <span class="material-symbols-outlined text-2xl">library_add</span>
         </div>
         <div class="flex flex-col gap-1">

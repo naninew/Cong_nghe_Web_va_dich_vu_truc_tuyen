@@ -19,6 +19,10 @@ from ..models.notetype import Notetype, NotetypeField, NotetypeTemplate
 from ..models.card import Note, Card
 from ..anki_core.importer import ApkgImporter
 from ..core.config import settings
+from ..core.cache import cache_store
+
+_IMPORT_JOB_PREFIX = "memora:import_job:"
+_IMPORT_JOB_TTL = 3600
 
 # Global dictionary tracking active import job statuses
 # job_id -> {user_id, status, progress_percent, total_cards, imported_cards, imported_decks, imported_notetypes, error_message}
@@ -59,6 +63,23 @@ class ImportService:
         return info
 
     @staticmethod
+    async def get_job_status_async(job_id: str, user_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        info = import_jobs.get(job_id)
+        if info is None:
+            info = await cache_store.get_json(f"{_IMPORT_JOB_PREFIX}{job_id}")
+        if info is None:
+            return None
+        if user_id and info.get("user_id") and info.get("user_id") != user_id:
+            return None
+        return info
+
+    @staticmethod
+    async def _sync_job(job_id: str) -> None:
+        info = import_jobs.get(job_id)
+        if info is not None:
+            await cache_store.set_json(f"{_IMPORT_JOB_PREFIX}{job_id}", info, ttl_seconds=_IMPORT_JOB_TTL)
+
+    @staticmethod
     async def process_apkg_import(
         file_path: str,
         user_id: str,
@@ -78,6 +99,7 @@ class ImportService:
             "imported_notetypes": 0,
             "error_message": None,
         }
+        await ImportService._sync_job(job_id)
 
         try:
             user = await db.get(User, user_id)
@@ -127,6 +149,7 @@ class ImportService:
                 await db.commit()
                 import_jobs[job_id]["imported_decks"] = imported_deck_count or len(meta.decks)
                 import_jobs[job_id]["progress_percent"] = 15
+                await ImportService._sync_job(job_id)
 
                 # 2. Import Notetypes
                 existing_nt_stmt = select(Notetype.id).where(Notetype.user_id == user_id)
@@ -167,6 +190,7 @@ class ImportService:
                 await db.commit()
                 import_jobs[job_id]["imported_notetypes"] = len(meta.notetypes)
                 import_jobs[job_id]["progress_percent"] = 25
+                await ImportService._sync_job(job_id)
 
                 # 3. Import Notes in Batches (strip [sound:...] markers)
                 existing_note_stmt = select(Note.id).where(Note.user_id == user_id)
@@ -196,6 +220,7 @@ class ImportService:
                         await db.commit()
 
                 import_jobs[job_id]["progress_percent"] = 60
+                await ImportService._sync_job(job_id)
 
                 # 4. Import Cards in Batches
                 existing_card_stmt = select(Card.id).where(Card.user_id == user_id)
@@ -246,6 +271,7 @@ class ImportService:
                         import_jobs[job_id]["imported_cards"] = imported_count
                         pct = 60 + int((imported_count / max(1, total_cards)) * 35)
                         import_jobs[job_id]["progress_percent"] = min(95, pct)
+                        await ImportService._sync_job(job_id)
 
                 # 5. Extract non-audio media (images)
                 user_media_dir = os.path.join(settings.MEDIA_DIR, user_id)
@@ -253,10 +279,13 @@ class ImportService:
 
                 import_jobs[job_id]["progress_percent"] = 100
                 import_jobs[job_id]["status"] = "completed"
+                await ImportService._sync_job(job_id)
+                await cache_store.delete(f"memora:stats_overview:{user_id}")
 
         except Exception as e:
             import_jobs[job_id]["status"] = "failed"
             import_jobs[job_id]["error_message"] = str(e)
+            await ImportService._sync_job(job_id)
         finally:
             if cleanup_file and file_path.startswith(tempfile.gettempdir()) and os.path.exists(file_path):
                 try:

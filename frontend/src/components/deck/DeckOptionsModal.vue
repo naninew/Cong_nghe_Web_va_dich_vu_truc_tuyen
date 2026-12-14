@@ -4,7 +4,7 @@
     class="fixed inset-0 bg-on-surface/40 backdrop-blur-sm z-50 flex items-center justify-center p-4"
     @click.self="$emit('close')"
   >
-    <div class="bg-surface-container-lowest rounded-2xl p-6 max-w-lg w-full border border-outline-variant/30 shadow-2xl flex flex-col gap-5 max-h-[90vh] overflow-y-auto">
+    <div class="bg-surface-container-lowest rounded-xl p-6 max-w-lg w-full border border-outline-variant/30 shadow-2xl flex flex-col gap-5 max-h-[90vh] overflow-y-auto">
       <div class="flex items-start justify-between gap-3 pb-3 border-b border-surface-container-high/40">
         <div class="flex items-center gap-2.5 min-w-0">
           <span class="material-symbols-outlined text-primary text-2xl">tune</span>
@@ -90,7 +90,7 @@
               type="button"
               @click="addExtraToday(amt)"
               :disabled="isAddingExtra"
-              class="px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-primary/30 text-primary font-bold hover:bg-primary hover:text-on-primary transition-colors disabled:opacity-50"
+              class="px-3 py-1.5 rounded-xl bg-surface-container-lowest border border-primary/30 text-primary font-bold hover:bg-primary hover:text-on-primary transition-colors disabled:opacity-50"
             >
               +{{ amt }} thẻ mới hôm nay
             </button>

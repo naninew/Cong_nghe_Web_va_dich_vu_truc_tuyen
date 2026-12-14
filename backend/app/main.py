@@ -4,15 +4,27 @@ Configures CORS, middleware, static media, and mounts API v1 routes.
 """
 
 import os
+import socket
+import time
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import inspect, text
 
 from .core.config import settings
-from .db.session import engine, Base
+from .core.cache import cache_store
+from .db.session import engine, Base, AsyncSessionLocal
 from .api.v1 import api_router
+
+INSTANCE_ID = settings.INSTANCE_NAME or os.getenv("HOSTNAME") or socket.gethostname()
+_START_TIME = time.time()
+_METRICS = {
+    "requests_total": 0,
+    "errors_4xx": 0,
+    "errors_5xx": 0,
+    "total_latency_ms": 0.0,
+}
 
 
 def _ensure_schema_columns(sync_conn):
@@ -234,14 +246,30 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS configuration
+# CORS configuration (explicit origins for credentialed requests)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Allows all origins for local dev and DuckDNS
+    allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def observability_middleware(request: Request, call_next):
+    start = time.perf_counter()
+    response = await call_next(request)
+    elapsed_ms = (time.perf_counter() - start) * 1000.0
+    _METRICS["requests_total"] += 1
+    _METRICS["total_latency_ms"] += elapsed_ms
+    if 400 <= response.status_code < 500:
+        _METRICS["errors_4xx"] += 1
+    elif response.status_code >= 500:
+        _METRICS["errors_5xx"] += 1
+    response.headers["X-Instance-ID"] = INSTANCE_ID
+    response.headers["X-Process-Time-Ms"] = f"{elapsed_ms:.2f}"
+    return response
 
 # Static media files mounting
 os.makedirs(settings.MEDIA_DIR, exist_ok=True)
@@ -253,8 +281,38 @@ app.include_router(api_router, prefix=settings.API_V1_STR)
 
 @app.get("/api/health")
 async def health_check():
-    """Health check endpoint for Docker and load balancer probes."""
-    return {"status": "healthy", "project": settings.PROJECT_NAME}
+    """Health check endpoint verifying DB and Redis connectivity for Load Balancer probes."""
+    db_status = "ok"
+    try:
+        async with AsyncSessionLocal() as session:
+            await session.execute(text("SELECT 1"))
+    except Exception:
+        db_status = "error"
+
+    redis_status = await cache_store.ping()
+    overall = "healthy" if db_status == "ok" else "degraded"
+    return {
+        "status": overall,
+        "project": settings.PROJECT_NAME,
+        "instance_id": INSTANCE_ID,
+        "database": db_status,
+        "redis": redis_status,
+    }
+
+
+@app.get("/api/metrics")
+async def get_metrics():
+    """Lightweight instance runtime metrics for operations monitoring."""
+    total = _METRICS["requests_total"]
+    avg_latency = round(_METRICS["total_latency_ms"] / total, 2) if total > 0 else 0.0
+    return {
+        "instance_id": INSTANCE_ID,
+        "uptime_seconds": round(time.time() - _START_TIME, 1),
+        "requests_total": total,
+        "errors_4xx": _METRICS["errors_4xx"],
+        "errors_5xx": _METRICS["errors_5xx"],
+        "avg_latency_ms": avg_latency,
+    }
 
 
 @app.get("/")

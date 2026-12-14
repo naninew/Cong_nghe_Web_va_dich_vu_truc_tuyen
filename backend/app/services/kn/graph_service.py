@@ -22,6 +22,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from ...core.config import settings
+from ...core.cache import cache_store
+
+_KN_JOB_PREFIX = "memora:kn_job:"
+_KN_JOB_TTL = 3600
 from ...models.card import Card, Note
 from ...models.deck import Deck
 from ...models.knowledge import CardEmbedding, KnowledgeEdge, KnowledgeNetwork
@@ -84,6 +88,19 @@ class KnowledgeNetworkService:
         return build_jobs.get(job_id)
 
     @staticmethod
+    async def get_job_status_async(job_id: str) -> Optional[Dict[str, Any]]:
+        job = build_jobs.get(job_id)
+        if job is not None:
+            return job
+        return await cache_store.get_json(f"{_KN_JOB_PREFIX}{job_id}")
+
+    @staticmethod
+    async def _sync_job(job_id: str) -> None:
+        job = build_jobs.get(job_id)
+        if job is not None:
+            await cache_store.set_json(f"{_KN_JOB_PREFIX}{job_id}", job, ttl_seconds=_KN_JOB_TTL)
+
+    @staticmethod
     async def start_build_job(db: AsyncSession, user_id: str, deck_id: int) -> str:
         """
         Register a new build job and return its id.
@@ -104,6 +121,7 @@ class KnowledgeNetworkService:
             "error_message": None,
             "created_at": datetime.utcnow().isoformat(),
         }
+        await KnowledgeNetworkService._sync_job(job_id)
         return job_id
 
     @staticmethod
@@ -125,6 +143,7 @@ class KnowledgeNetworkService:
             job = build_jobs.get(job_id)
             if job:
                 job.update({"status": "failed", "error_message": str(exc), "stage": "Lỗi không xác định"})
+                await KnowledgeNetworkService._sync_job(job_id)
 
     @staticmethod
     async def build_deck_network(db: AsyncSession, user_id: str, deck_id: int, job_id: str) -> None:
@@ -136,6 +155,7 @@ class KnowledgeNetworkService:
         job = build_jobs.setdefault(job_id, {"job_id": job_id, "status": "pending"})
         try:
             job.update({"status": "processing", "progress_percent": 2, "stage": "Đang thu thập thẻ..."})
+            await KnowledgeNetworkService._sync_job(job_id)
 
             deck_ids = await DeckService.get_deck_and_child_ids(db, user_id, deck_id)
 
@@ -152,10 +172,12 @@ class KnowledgeNetworkService:
             job["total_cards"] = total
             if total == 0:
                 job.update({"status": "completed", "progress_percent": 100, "stage": "Bộ thẻ rỗng"})
+                await KnowledgeNetworkService._sync_job(job_id)
                 return
 
             # --- 1. Extract text -----------------------------------------
             job.update({"progress_percent": 5, "stage": "Đang trích xuất nội dung thẻ..."})
+            await KnowledgeNetworkService._sync_job(job_id)
             texts: List[str] = []
             card_ids: List[int] = []
             note_ids: List[int] = []
@@ -174,6 +196,7 @@ class KnowledgeNetworkService:
 
             # --- 2. Embed -------------------------------------------------
             job.update({"progress_percent": 15, "stage": "Đang sinh vector ngữ nghĩa (BGE-M3)..."})
+            await KnowledgeNetworkService._sync_job(job_id)
             embedder = EmbeddingService.instance()
             vectors = await embedder.encode_texts(texts)
             job["embedded_cards"] = int(vectors.shape[0]) if vectors.size else 0
@@ -191,9 +214,11 @@ class KnowledgeNetworkService:
             ]
             written = await store.upsert_cards(user_id, deck_id, items, embedder.model_name)
             job.update({"progress_percent": 55, "stage": f"Đã lưu {written} vector"})
+            await KnowledgeNetworkService._sync_job(job_id)
 
             # --- 3. Build edges ------------------------------------------
             job.update({"progress_percent": 60, "stage": "Đang tìm các thẻ liên quan (KNN)..."})
+            await KnowledgeNetworkService._sync_job(job_id)
             await db.execute(
                 delete(KnowledgeEdge).where(
                     KnowledgeEdge.user_id == user_id,
@@ -230,6 +255,7 @@ class KnowledgeNetworkService:
                 job["processed_cards"] = index + 1
                 if total > 0 and (index + 1) % 10 == 0:
                     job["progress_percent"] = 60 + int((index + 1) / total * 30)
+                    await KnowledgeNetworkService._sync_job(job_id)
 
             db.add_all(
                 [
@@ -271,16 +297,21 @@ class KnowledgeNetworkService:
             await db.commit()
             job["edges_created"] = len(edges)
             job.update({"progress_percent": 92, "stage": f"Đã tạo {len(edges)} liên kết"})
+            await KnowledgeNetworkService._sync_job(job_id)
 
             # --- 4. Cluster ------------------------------------------------
             job.update({"progress_percent": 96, "stage": "Đang phân cụm kiến thức..."})
+            await KnowledgeNetworkService._sync_job(job_id)
             await KnowledgeNetworkService._persist_clusters(db, user_id, deck_id, card_ids, edges)
 
             job.update({"status": "completed", "progress_percent": 100, "stage": "Hoàn tất"})
+            await KnowledgeNetworkService._sync_job(job_id)
         except EmbeddingUnavailableError as exc:
             job.update({"status": "failed", "error_message": str(exc), "stage": "Lỗi mô hình embedding"})
+            await KnowledgeNetworkService._sync_job(job_id)
         except Exception as exc:  # pragma: no cover - defensive
             job.update({"status": "failed", "error_message": str(exc), "stage": "Lỗi không xác định"})
+            await KnowledgeNetworkService._sync_job(job_id)
 
     @staticmethod
     async def _card_text(card: Card) -> str:
