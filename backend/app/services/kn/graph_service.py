@@ -195,7 +195,7 @@ class KnowledgeNetworkService:
                 card_deck_ids.append(card.deck_id)
 
             # --- 2. Embed -------------------------------------------------
-            job.update({"progress_percent": 15, "stage": "Đang sinh vector ngữ nghĩa (BGE-M3)..."})
+            job.update({"progress_percent": 15, "stage": "Đang phân tích nội dung thẻ..."})
             await KnowledgeNetworkService._sync_job(job_id)
             embedder = EmbeddingService.instance()
             vectors = await embedder.encode_texts(texts)
@@ -213,7 +213,7 @@ class KnowledgeNetworkService:
                 for i in range(len(card_ids))
             ]
             written = await store.upsert_cards(user_id, deck_id, items, embedder.model_name)
-            job.update({"progress_percent": 55, "stage": f"Đã lưu {written} vector"})
+            job.update({"progress_percent": 55, "stage": "Đang kết nối các thẻ liên quan..."})
             await KnowledgeNetworkService._sync_job(job_id)
 
             # --- 3. Build edges ------------------------------------------

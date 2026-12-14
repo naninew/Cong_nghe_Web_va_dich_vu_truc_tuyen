@@ -59,7 +59,7 @@
       class="rounded-2xl border border-indigo-100 bg-indigo-50/60 p-6 space-y-3"
     >
       <div class="flex items-center justify-between text-sm font-bold text-primary">
-        <span>{{ knowledgeStore.job?.stage || 'Đang trích xuất vector BGE-M3...' }}</span>
+        <span>Đang xử lý...</span>
         <span>{{ knowledgeStore.job?.progress_percent || 0 }}%</span>
       </div>
       <div class="h-2 w-full rounded-full bg-white overflow-hidden">
@@ -81,7 +81,7 @@
       <div>
         <h2 class="text-lg font-bold text-slate-900">Chưa xây dựng Mạng tri thức cho bộ thẻ này</h2>
         <p class="mt-1 text-sm text-slate-500 max-w-md mx-auto">
-          Nhấn nút bên dưới để mô hình BGE-M3 tự động gom cụm từ vựng liên quan và vẽ đồ thị tương tác.
+          Hệ thống sẽ tự động gom nhóm các thẻ có nội dung liên quan thành đồ thị trực quan.
         </p>
       </div>
       <button
@@ -96,7 +96,7 @@
 
     <!-- Graph Canvas (70-75% width) + Analysis Panel -->
     <div v-else class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-      <div class="lg:col-span-8 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-xs min-h-[500px]">
+      <div class="lg:col-span-8 h-[540px] lg:h-[620px] rounded-2xl border border-slate-200/80 bg-white p-3 shadow-xs">
         <KnowledgeGraph
           :graph="knowledgeStore.graph"
           :loading="knowledgeStore.isLoadingGraph"
@@ -162,6 +162,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import api from '../api/client';
 import { useDeckStore } from '../stores/deck';
 import { useKnowledgeStore } from '../stores/knowledge';
 import { useToastStore } from '../stores/toast';
@@ -178,8 +179,19 @@ const toastStore = useToastStore();
 
 const activeDeckId = ref<number>(route.params.id ? Number(route.params.id) : 0);
 const selectedNode = ref<KnNode | null>(null);
+const builtDeckIds = ref<Set<number>>(new Set());
 
-const deckSelectOptions = computed(() => buildDeckSelectOptions(deckStore.decks) as Array<{ value: number; label: string; fullLabel?: string; badge?: string; depth?: number }>);
+const deckSelectOptions = computed(() =>
+  buildDeckSelectOptions(deckStore.decks).map((opt) => {
+    const idNum = Number(opt.value);
+    const isBuilt = builtDeckIds.value.has(idNum);
+    return {
+      ...opt,
+      value: idNum,
+      badge: isBuilt ? `✓ Đã có mạng · ${opt.badge || ''}` : opt.badge,
+    };
+  })
+);
 
 const flatDecks = computed(() => {
   const out: DeckTree[] = [];
@@ -204,12 +216,23 @@ async function onDeckChange() {
   await knowledgeStore.loadDeck(activeDeckId.value);
 }
 
+async function fetchBuiltDeckIds() {
+  try {
+    const res = await api.get('/knowledge-network/built-decks');
+    const ids = Array.isArray(res.data?.deck_ids) ? res.data.deck_ids : [];
+    builtDeckIds.value = new Set(ids.map((id: number) => Number(id)));
+  } catch {
+    builtDeckIds.value = new Set();
+  }
+}
+
 async function handleBuild() {
   if (!activeDeckId.value) return;
   await knowledgeStore.buildNetwork(activeDeckId.value);
   if (knowledgeStore.error) {
     toastStore.error(knowledgeStore.error);
   } else {
+    await fetchBuiltDeckIds();
     toastStore.success('Đã xây dựng Mạng tri thức AI!');
   }
 }
@@ -226,9 +249,10 @@ watch(
 );
 
 onMounted(async () => {
-  await deckStore.fetchDecks();
+  await Promise.all([deckStore.fetchDecks(), fetchBuiltDeckIds()]);
   if (!activeDeckId.value && flatDecks.value.length > 0) {
-    activeDeckId.value = flatDecks.value[0].id;
+    const firstBuilt = flatDecks.value.find((d) => builtDeckIds.value.has(d.id));
+    activeDeckId.value = firstBuilt ? firstBuilt.id : flatDecks.value[0].id;
   }
   if (activeDeckId.value) {
     await knowledgeStore.loadDeck(activeDeckId.value);

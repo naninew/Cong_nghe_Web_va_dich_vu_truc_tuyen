@@ -18,6 +18,7 @@ from ...core.deps import get_current_user
 from ...core.config import settings
 from ...models.card import Card
 from ...models.deck import Deck
+from ...models.knowledge import KnowledgeNetwork
 from ...services.deck_service import DeckService
 from ...services.kn.embedding import EmbeddingService, EmbeddingUnavailableError
 from ...services.kn.graph_service import KnowledgeNetworkService
@@ -33,6 +34,20 @@ async def _get_owned_deck(db: AsyncSession, user: User, deck_id: int) -> Deck:
     if not deck:
         raise HTTPException(status_code=404, detail="Deck not found")
     return deck
+
+
+@router.get("/built-decks")
+async def list_built_knowledge_decks(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return deck IDs for the current user that already have a built Knowledge Network."""
+    rows = (
+        await db.execute(
+            select(KnowledgeNetwork.deck_id).where(KnowledgeNetwork.user_id == user.id)
+        )
+    ).scalars().all()
+    return {"deck_ids": [int(r) for r in rows]}
 
 
 @router.post("/decks/{deck_id}/build")
