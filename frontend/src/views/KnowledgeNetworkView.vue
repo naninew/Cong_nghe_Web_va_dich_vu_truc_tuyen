@@ -106,7 +106,6 @@
           :active-cluster-name="activeClusterLabel"
           :total-network-nodes="knowledgeStore.graph?.nodes.length || 0"
           @select-node="selectedNode = $event"
-          @clear-cluster="selectedClusterId = null"
           @toggle-scope="toggleViewScope"
         />
       </div>
@@ -420,9 +419,8 @@ function toggleViewScope() {
 }
 
 async function focusRecommendation(step: AiStep) {
-  if (selectedClusterId.value !== step.clusterId || viewScope.value !== 'cluster') {
+  if (viewScope.value === 'cluster' && selectedClusterId.value !== step.clusterId) {
     selectedClusterId.value = step.clusterId;
-    viewScope.value = 'cluster';
     await nextTick();
   }
   graphRef.value?.focusPair(step.from.id, step.to.id);

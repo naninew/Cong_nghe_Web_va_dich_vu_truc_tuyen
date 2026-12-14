@@ -475,7 +475,11 @@ function focusPair(fromId: number, toId: number) {
     toEle.closedNeighborhood().removeClass('dimmed').addClass('highlighted');
   }
   applyLabelVisibility();
-  cy.animate({ fit: { eles: pairEles, padding: 110 }, duration: 360 });
+  cy.fit(pairEles, 100);
+  if (cy.zoom() > 1.1) {
+    cy.zoom({ level: 1.1, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } });
+    cy.center(pairEles);
+  }
 }
 
 defineExpose({ focusNode, focusPair, clearSelection });
