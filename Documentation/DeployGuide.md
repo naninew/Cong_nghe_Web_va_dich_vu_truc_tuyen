@@ -67,12 +67,14 @@ docker compose up -d --build
 
 ### Bước 4: Khởi tạo 3 tài khoản mẫu & dữ liệu kiểm thử (Tùy chọn cho test)
 ```powershell
-docker exec memora_backend python scripts/seed_multi_user_mock.py
+docker exec memora_backend_1 python scripts/seed_multi_user_mock.py
+# Hoặc tái tạo lại toàn bộ lịch sử học 3–9 tháng trên CSDL đã có dữ liệu:
+docker exec memora_backend_1 python scripts/seed_multi_user_mock.py --reset-all
 ```
-Sau khi chạy xong, bạn có sẵn 3 tài khoản độc lập hoàn toàn (mật khẩu chung `Memora@123`):
-- `hocvien1`: Thuật toán `FSRS-5`, đã nạp bộ *Tiếng Nhật Tổng Hợp*, có sẵn lịch sử học 14 ngày và Mạng tri thức mẫu.
-- `hocvien2`: Thuật toán `Anki SM-2`, đã nạp *600 câu GPLX B2* và *250 câu GPLX hạng A, A1*, có sẵn tiến độ học riêng.
-- `hocvien3`: Thuật toán `FSRS-5`, sở hữu bộ thẻ riêng nhỏ để kiểm chứng không rò rỉ dữ liệu giữa các tài khoản.
+Sau khi chạy xong, bạn có sẵn 3 tài khoản độc lập hoàn toàn (mật khẩu chung `Memora@123`), mọi bộ thẻ lá đều đạt tiến độ học tối thiểu $\ge 30\%$ với đầy đủ các trạng thái thẻ (chủ đạo là nhóm đã tương đối thuộc):
+- `hocvien1`: Thuật toán `FSRS-5`, đã nạp bộ *Tiếng Nhật Tổng Hợp*, có sẵn lịch sử học ~8.5 tháng (kèm các khoảng nghỉ ngắt quãng), chuỗi ngày học hiện tại và Mạng tri thức mẫu.
+- `hocvien2`: Thuật toán `Anki SM-2`, đã nạp *600 câu GPLX B2* và *250 câu GPLX hạng A, A1*, có sẵn lịch sử học ~5.5 tháng (kèm khoảng nghỉ ngắt quãng).
+- `hocvien3`: Thuật toán `FSRS-5`, sở hữu bộ thẻ riêng nhỏ (*Tiếng Anh Giao Tiếp::Cơ bản*) với lịch sử học ~3.5 tháng để kiểm chứng không rò rỉ dữ liệu giữa các tài khoản.
 
 ### Bước 5: Truy cập và sử dụng
 - Mở trình duyệt tại `http://localhost` (hoặc `https://localhost`).
