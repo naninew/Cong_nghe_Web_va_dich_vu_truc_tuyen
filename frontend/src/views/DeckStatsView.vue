@@ -8,15 +8,15 @@
         </router-link>
         <div>
           <h1 class="text-2xl font-extrabold text-on-surface tracking-tight flex items-center gap-2">
-            <span>{{ statsData?.deck?.name || 'Thống kê bộ thẻ' }}</span>
+            <span>{{ (statsData?.deck?.name || 'Thống kê bộ thẻ').replace(/::/g, ' › ') }}</span>
           </h1>
-          <p class="text-xs text-on-surface-variant mt-0.5">
-            {{ statsData?.deck?.description || 'Phân tích tiến độ học, tỷ lệ ghi nhớ và phân bố trạng thái thẻ' }}
+          <p v-if="statsData?.deck?.description" class="text-xs text-on-surface-variant mt-0.5">
+            {{ statsData.deck.description }}
           </p>
         </div>
       </div>
 
-      <div class="flex items-center gap-2 p-1 bg-surface-container-low rounded-2xl border border-outline-variant/20 self-start sm:self-auto">
+      <div class="flex items-center gap-2 p-1 bg-surface-container-low rounded-xl border border-outline-variant/20 self-start sm:self-auto">
         <router-link
           :to="`/study?deck_id=${deckId}`"
           class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-on-surface-variant hover:text-on-surface transition-colors"
@@ -72,14 +72,14 @@
       <p class="text-xs font-semibold">Đang tổng hợp dữ liệu thống kê bộ thẻ...</p>
     </div>
 
-    <div v-else-if="errorMessage" class="p-12 text-center bg-surface-container-lowest rounded-2xl border border-red-200">
+    <div v-else-if="errorMessage" class="p-12 text-center bg-surface-container-lowest rounded-xl border border-red-200">
       <span class="material-symbols-outlined text-3xl text-red-500 mb-2">error</span>
       <p class="text-sm font-bold text-red-600">{{ errorMessage }}</p>
     </div>
 
     <div v-else-if="statsData" class="flex flex-col gap-6">
       <!-- 1. TỔNG QUAN (4 KPI Cards) -->
-      <section class="bg-surface-container-lowest rounded-2xl p-6 border border-outline-variant/20 shadow-sm flex flex-col gap-4">
+      <section class="bg-surface-container-lowest rounded-xl p-6 border border-outline-variant/20 shadow-sm flex flex-col gap-4">
         <div class="flex items-center justify-between pb-3 border-b border-surface-container-high/40">
           <div class="flex items-center gap-2 text-on-surface font-extrabold text-base">
             <span class="material-symbols-outlined text-primary">analytics</span>
@@ -89,8 +89,8 @@
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div class="flex items-center gap-4 p-4 rounded-2xl bg-surface-container-low/40 border border-outline-variant/20">
-            <div class="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0">
+          <div class="flex items-center gap-4 p-4 rounded-xl bg-surface-container-low/40 border border-outline-variant/20">
+            <div class="w-12 h-12 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0">
               <span class="material-symbols-outlined text-2xl">layers</span>
             </div>
             <div>
@@ -100,8 +100,8 @@
             </div>
           </div>
 
-          <div class="flex items-center gap-4 p-4 rounded-2xl bg-surface-container-low/40 border border-outline-variant/20">
-            <div class="w-12 h-12 rounded-2xl bg-orange-100 text-orange-800 flex items-center justify-center shrink-0">
+          <div class="flex items-center gap-4 p-4 rounded-xl bg-surface-container-low/40 border border-outline-variant/20">
+            <div class="w-12 h-12 rounded-xl bg-orange-100 text-orange-800 flex items-center justify-center shrink-0">
               <span class="material-symbols-outlined text-2xl">trending_up</span>
             </div>
             <div>
@@ -113,8 +113,8 @@
             </div>
           </div>
 
-          <div class="flex items-center gap-4 p-4 rounded-2xl bg-surface-container-low/40 border border-outline-variant/20">
-            <div class="w-12 h-12 rounded-2xl bg-blue-100 text-blue-800 flex items-center justify-center shrink-0">
+          <div class="flex items-center gap-4 p-4 rounded-xl bg-surface-container-low/40 border border-outline-variant/20">
+            <div class="w-12 h-12 rounded-xl bg-blue-100 text-blue-800 flex items-center justify-center shrink-0">
               <span class="material-symbols-outlined text-2xl">track_changes</span>
             </div>
             <div>
@@ -126,8 +126,8 @@
             </div>
           </div>
 
-          <div class="flex items-center gap-4 p-4 rounded-2xl bg-surface-container-low/40 border border-outline-variant/20">
-            <div class="w-12 h-12 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+          <div class="flex items-center gap-4 p-4 rounded-xl bg-surface-container-low/40 border border-outline-variant/20">
+            <div class="w-12 h-12 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
               <span class="material-symbols-outlined text-2xl">auto_awesome</span>
             </div>
             <div>
@@ -144,7 +144,7 @@
       <!-- 2. PHÂN BỐ TRẠNG THÁI (Fixed Donut) & LỊCH SỬ 14 NGÀY -->
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <!-- Donut Chart -->
-        <section class="bg-surface-container-lowest rounded-2xl p-6 border border-outline-variant/20 shadow-sm flex flex-col gap-4">
+        <section class="bg-surface-container-lowest rounded-xl p-6 border border-outline-variant/20 shadow-sm flex flex-col gap-4">
           <div class="flex items-center justify-between pb-3 border-b border-surface-container-high/40">
             <div class="flex items-center gap-2 text-on-surface font-extrabold text-base">
               <span class="material-symbols-outlined text-amber-600">donut_large</span>
@@ -197,11 +197,11 @@
               </div>
 
               <div class="grid grid-cols-2 gap-2 pt-2 border-t border-surface-container-high/40 text-[11px]">
-                <div class="px-3 py-1.5 rounded-lg bg-purple-50 text-purple-800 flex items-center justify-between font-bold">
+                <div class="px-3 py-1.5 rounded-xl bg-purple-50 text-purple-800 flex items-center justify-between font-bold">
                   <span>Thẻ hay quên</span>
                   <span>{{ statsData.distribution.leeches }}</span>
                 </div>
-                <div class="px-3 py-1.5 rounded-lg bg-orange-50 text-orange-800 flex items-center justify-between font-bold">
+                <div class="px-3 py-1.5 rounded-xl bg-orange-50 text-orange-800 flex items-center justify-between font-bold">
                   <span>Đánh dấu sao</span>
                   <span>{{ statsData.distribution.starred }}</span>
                 </div>
@@ -211,7 +211,7 @@
         </section>
 
         <!-- 14-Day Review Activity Bar Chart -->
-        <section class="bg-surface-container-lowest rounded-2xl p-6 border border-outline-variant/20 shadow-sm flex flex-col gap-4 justify-between">
+        <section class="bg-surface-container-lowest rounded-xl p-6 border border-outline-variant/20 shadow-sm flex flex-col gap-4 justify-between">
           <div class="flex items-center justify-between pb-3 border-b border-surface-container-high/40">
             <div class="flex items-center gap-2 text-on-surface font-extrabold text-base">
               <span class="material-symbols-outlined text-primary">bar_chart</span>
@@ -267,7 +267,7 @@
       </div>
 
       <!-- 3. TỪ ĐÃ HỌC (Learned Cards Matrix Grid) -->
-      <section class="bg-surface-container-lowest rounded-2xl p-6 border border-outline-variant/20 shadow-sm flex flex-col gap-4">
+      <section class="bg-surface-container-lowest rounded-xl p-6 border border-outline-variant/20 shadow-sm flex flex-col gap-4">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-surface-container-high/40">
           <div class="flex items-center gap-2 text-on-surface font-extrabold text-base">
             <span class="material-symbols-outlined text-secondary">grid_view</span>
@@ -341,7 +341,7 @@
       v-if="activeCardDetail"
       class="fixed inset-0 bg-on-surface/40 backdrop-blur-sm z-50 flex items-center justify-center p-4"
     >
-      <div class="bg-surface-container-lowest rounded-2xl p-6 max-w-lg w-full border border-outline-variant/30 shadow-2xl flex flex-col gap-4">
+      <div class="bg-surface-container-lowest rounded-xl p-6 max-w-lg w-full border border-outline-variant/30 shadow-2xl flex flex-col gap-4">
         <div class="flex items-center justify-between pb-3 border-b border-surface-container-high/40">
           <div class="flex items-center gap-2">
             <span class="material-symbols-outlined text-primary text-xl">style</span>
@@ -401,7 +401,7 @@
       v-if="showGuideModal"
       class="fixed inset-0 bg-on-surface/40 backdrop-blur-sm z-50 flex items-center justify-center p-4"
     >
-      <div class="bg-surface-container-lowest rounded-2xl p-6 max-w-md w-full border border-outline-variant/30 shadow-2xl flex flex-col gap-4">
+      <div class="bg-surface-container-lowest rounded-xl p-6 max-w-md w-full border border-outline-variant/30 shadow-2xl flex flex-col gap-4">
         <div class="flex items-center justify-between pb-2 border-b border-surface-container-high/40">
           <h2 class="font-bold text-base text-on-surface flex items-center gap-1.5">
             <span class="material-symbols-outlined text-primary">menu_book</span>

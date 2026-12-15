@@ -1,181 +1,199 @@
 <template>
-  <div class="flex flex-col gap-2">
-    <!-- Deck Node Bar -->
+  <div class="space-y-2">
     <div
-      class="bg-surface-container-lowest rounded-2xl p-3.5 sm:p-4 border border-outline-variant/20 shadow-sm hover:border-primary/30 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-      :style="{ marginLeft: `${Math.min(depth * 18, 72)}px` }"
+      class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3.5 hover:border-primary/30 hover:shadow-xs transition-all"
+      :style="{ marginLeft: `${depth * 18}px` }"
     >
-      <!-- Left: Expand icon, Folder Icon, Name & Badges -->
-      <div class="flex items-center gap-2.5 min-w-0">
+      <!-- Left: Expand + Deck Info -->
+      <div class="flex items-center gap-2.5 min-w-0 flex-1">
         <button
-          v-if="hasChildren"
-          @click="isExpanded = !isExpanded"
-          class="w-6 h-6 flex items-center justify-center rounded-lg hover:bg-surface-container text-outline hover:text-on-surface transition-colors shrink-0"
+          v-if="deck.children && deck.children.length > 0"
+          type="button"
+          class="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+          :aria-label="expanded ? 'Thu gọn bộ thẻ con' : 'Mở rộng bộ thẻ con'"
+          @click="expanded = !expanded"
         >
-          <span class="material-symbols-outlined text-lg transition-transform duration-200" :class="{ 'rotate-90': isExpanded }">
-            chevron_right
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">
+            {{ expanded ? 'expand_more' : 'chevron_right' }}
           </span>
         </button>
-        <span v-else class="w-6 shrink-0 flex items-center justify-center text-outline/40 text-xs">
-          ·
-        </span>
+        <div v-else class="w-7 shrink-0" />
 
-        <span
-          class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
-          :class="depth === 0 ? 'bg-primary-fixed text-on-primary-fixed font-bold' : 'bg-surface-container-high text-on-surface-variant'"
-        >
-          <span class="material-symbols-outlined text-lg">
-            {{ depth === 0 ? 'folder' : (hasChildren ? 'folder_open' : 'style') }}
+        <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-primary">
+          <span class="material-symbols-outlined text-[19px]" aria-hidden="true">
+            {{ depth > 0 ? 'folder_open' : 'collections_bookmark' }}
           </span>
-        </span>
+        </div>
 
-        <div class="flex flex-col min-w-0">
-          <div class="flex items-center gap-2 flex-wrap">
-            <h3 class="font-bold text-sm text-on-surface truncate" :title="deck.name">
-              {{ deck.name }}
-            </h3>
-            <span
-              v-if="deck.total_cards > 0"
-              class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-surface-container text-on-surface-variant shrink-0"
-            >
-              {{ deck.total_cards.toLocaleString() }} thẻ
+        <div class="min-w-0 flex-1">
+          <p class="font-bold text-sm text-slate-900 truncate">{{ displayName }}</p>
+          <div class="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+            <span>{{ deck.total_cards }} thẻ</span>
+            <span v-if="pendingCount > 0" class="font-semibold text-primary">
+              · {{ pendingCount }} cần học
             </span>
-            <span
-              v-if="deck.daily_goal"
-              class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-surface-container-low text-outline shrink-0"
-              :title="`Mục tiêu mỗi ngày: ${deck.daily_goal.new_per_day} thẻ mới, ${deck.daily_goal.reviews_per_day} lượt ôn`"
-            >
-              Mục tiêu: {{ deck.daily_goal.new_done_today }}/{{ deck.daily_goal.new_per_day + deck.daily_goal.extra_new_today }} mới · {{ deck.daily_goal.fsrs_enabled ? 'FSRS-5' : 'SM-2' }}
-            </span>
-          </div>
-
-          <div class="flex items-center gap-2 text-[11px] font-medium mt-0.5">
-            <span class="text-blue-600 font-bold" title="Số thẻ mới còn lại trong hạn mức hôm nay">{{ deck.counts.new }} Mới</span>
-            <span class="text-outline">·</span>
-            <span class="text-amber-600 font-bold" title="Số thẻ đang học lại">{{ deck.counts.learning }} Đang học</span>
-            <span class="text-outline">·</span>
-            <span class="text-emerald-600 font-bold" title="Số thẻ đến hạn ôn hôm nay">{{ deck.counts.due }} Đến hạn</span>
           </div>
         </div>
       </div>
 
-      <!-- Right: Action buttons -->
-      <div class="flex items-center gap-1.5 shrink-0 self-end sm:self-center flex-wrap">
+      <!-- Right: Clean 3-Action Bar (Học, Quiz, Overflow ⋯) -->
+      <div class="flex items-center gap-2 shrink-0">
         <button
-          @click="showStudyModal = true"
-          class="px-3 py-1.5 rounded-xl bg-primary text-on-primary text-xs font-bold shadow-[0_2px_0_0_#1a0f91] active:translate-y-[1px] active:shadow-none hover:bg-primary-container transition-all flex items-center gap-1"
-          title="Chọn chế độ học cho bộ thẻ này"
+          type="button"
+          class="inline-flex items-center gap-1.5 rounded-xl bg-primary hover:bg-indigo-700 px-3.5 py-2 text-xs font-bold text-white transition-colors cursor-pointer"
+          @click="$emit('study', deck)"
         >
-          <span class="material-symbols-outlined text-sm leading-none">play_arrow</span>
-          <span>Học ngay</span>
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">play_arrow</span>
+          <span>Học</span>
         </button>
-
-        <router-link
-          :to="`/decks/${deck.id}/network`"
-          class="p-1.5 rounded-xl text-outline hover:text-primary hover:bg-surface-container transition-colors"
-          title="Mạng tri thức"
-        >
-          <span class="material-symbols-outlined text-lg">hub</span>
-        </router-link>
 
         <router-link
           :to="`/games?deck_id=${deck.id}`"
-          class="px-3 py-1.5 rounded-xl bg-surface-container-low text-on-surface text-xs font-bold border border-outline-variant/30 hover:bg-surface-container-high transition-colors flex items-center gap-1"
+          class="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors"
         >
-          <span class="material-symbols-outlined text-sm leading-none text-primary">sports_esports</span>
+          <span class="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">quiz</span>
           <span>Quiz</span>
         </router-link>
 
-        <button
-          @click="showOptionsModal = true"
-          class="p-1.5 rounded-xl text-outline hover:text-primary hover:bg-surface-container transition-colors"
-          title="Cài đặt mục tiêu mỗi ngày & thuật toán SRS"
-        >
-          <span class="material-symbols-outlined text-lg">tune</span>
-        </button>
+        <!-- Overflow Menu -->
+        <div ref="menuRef" class="relative">
+          <button
+            type="button"
+            class="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer transition-colors"
+            aria-label="Thao tác khác"
+            aria-haspopup="menu"
+            :aria-expanded="menuOpen"
+            @click="menuOpen = !menuOpen"
+          >
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">more_horiz</span>
+          </button>
 
-        <router-link
-          :to="`/browse?deck_id=${deck.id}`"
-          class="p-1.5 rounded-xl text-outline hover:text-on-surface hover:bg-surface-container transition-colors"
-          title="Duyệt thẻ trong bộ thẻ này"
-        >
-          <span class="material-symbols-outlined text-lg">search</span>
-        </router-link>
+          <div
+            v-if="menuOpen"
+            role="menu"
+            class="absolute right-0 mt-1.5 w-52 rounded-xl border border-slate-100 bg-white py-1.5 shadow-xl z-40"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              class="menu-item"
+              @click="trigger('add-card')"
+            >
+              <span class="material-symbols-outlined text-[17px]" aria-hidden="true">add_card</span>
+              <span>Thêm thẻ mới</span>
+            </button>
 
-        <router-link
-          :to="`/decks/${deck.id}/stats`"
-          class="p-1.5 rounded-xl text-outline hover:text-primary hover:bg-surface-container transition-colors"
-          title="Thống kê chi tiết bộ thẻ"
-        >
-          <span class="material-symbols-outlined text-lg">insights</span>
-        </router-link>
+            <router-link
+              :to="`/decks/${deck.id}/network`"
+              role="menuitem"
+              class="menu-item"
+              @click="menuOpen = false"
+            >
+              <span class="material-symbols-outlined text-[17px] text-primary" aria-hidden="true">hub</span>
+              <span>Mạng tri thức AI</span>
+            </router-link>
 
-        <button
-          @click="$emit('editDeck', deck)"
-          class="p-1.5 rounded-xl text-outline hover:text-on-surface hover:bg-surface-container transition-colors"
-          title="Đổi tên hoặc sửa mô tả bộ thẻ"
-        >
-          <span class="material-symbols-outlined text-lg">edit</span>
-        </button>
+            <router-link
+              :to="`/decks/${deck.id}/stats`"
+              role="menuitem"
+              class="menu-item"
+              @click="menuOpen = false"
+            >
+              <span class="material-symbols-outlined text-[17px]" aria-hidden="true">bar_chart</span>
+              <span>Thống kê bộ thẻ</span>
+            </router-link>
 
-        <button
-          @click="$emit('deleteDeck', deck)"
-          class="p-1.5 rounded-xl text-outline hover:text-red-600 hover:bg-red-50 transition-colors"
-          title="Xóa bộ thẻ"
-        >
-          <span class="material-symbols-outlined text-lg">delete</span>
-        </button>
+            <button
+              type="button"
+              role="menuitem"
+              class="menu-item"
+              @click="trigger('options')"
+            >
+              <span class="material-symbols-outlined text-[17px]" aria-hidden="true">tune</span>
+              <span>Cài đặt mục tiêu</span>
+            </button>
 
-        <a
-          :href="`/api/v1/import-export/export/deck/${deck.id}`"
-          target="_blank"
-          class="p-1.5 rounded-xl text-outline hover:text-on-surface hover:bg-surface-container transition-colors"
-          title="Xuất bộ thẻ ra file .apkg"
-        >
-          <span class="material-symbols-outlined text-lg">download</span>
-        </a>
+            <button
+              type="button"
+              role="menuitem"
+              class="menu-item"
+              @click="trigger('create-sub')"
+            >
+              <span class="material-symbols-outlined text-[17px]" aria-hidden="true">create_new_folder</span>
+              <span>Tạo bộ thẻ con</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              class="menu-item"
+              @click="triggerExport"
+            >
+              <span class="material-symbols-outlined text-[17px]" aria-hidden="true">download</span>
+              <span>Xuất file .apkg</span>
+            </button>
+
+            <button
+              v-if="(deck.children && deck.children.length > 0) || depth > 0"
+              type="button"
+              role="menuitem"
+              class="menu-item"
+              @click="triggerSplit"
+            >
+              <span class="material-symbols-outlined text-[17px]" aria-hidden="true">call_split</span>
+              <span>{{ deck.children?.length ? 'Tách bộ thẻ con ra ngoài' : 'Tách thành bộ thẻ riêng' }}</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              class="menu-item"
+              @click="trigger('edit')"
+            >
+              <span class="material-symbols-outlined text-[17px]" aria-hidden="true">edit</span>
+              <span>Đổi tên</span>
+            </button>
+
+            <div class="my-1 border-t border-slate-100" />
+
+            <button
+              type="button"
+              role="menuitem"
+              class="menu-item text-red-600 hover:bg-red-50"
+              @click="trigger('delete')"
+            >
+              <span class="material-symbols-outlined text-[17px]" aria-hidden="true">delete</span>
+              <span>Xóa bộ thẻ</span>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
 
-    <StudyModeModal
-      v-if="showStudyModal"
-      :show="showStudyModal"
-      :deck-id="deck.id"
-      :deck-name="deck.name"
-      @close="showStudyModal = false"
-    />
-
-    <DeckOptionsModal
-      v-if="showOptionsModal"
-      :show="showOptionsModal"
-      :deck-id="deck.id"
-      :deck-name="deck.name"
-      @close="showOptionsModal = false"
-      @saved="$emit('refreshDecks')"
-    />
-
-    <div
-      v-if="hasChildren && isExpanded"
-      class="flex flex-col gap-2 pl-2 sm:pl-3 border-l-2 border-surface-container-high ml-4 transition-all"
-    >
+    <!-- Recursive Children -->
+    <template v-if="expanded && deck.children?.length">
       <DeckTreeItem
-        v-for="sub in deck.children"
-        :key="sub.id"
-        :deck="sub"
+        v-for="child in deck.children"
+        :key="child.id"
+        :deck="child"
         :depth="depth + 1"
-        @edit-deck="$emit('editDeck', $event)"
-        @delete-deck="$emit('deleteDeck', $event)"
-        @refresh-decks="$emit('refreshDecks')"
+        @study="$emit('study', $event)"
+        @add-card="$emit('add-card', $event)"
+        @create-sub="$emit('create-sub', $event)"
+        @options="$emit('options', $event)"
+        @edit="$emit('edit', $event)"
+        @delete="$emit('delete', $event)"
       />
-    </div>
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import api from '../../api/client';
+import { useDeckStore } from '../../stores/deck';
+import { useToastStore } from '../../stores/toast';
 import type { DeckTree } from '../../types';
-import StudyModeModal from '../knowledge/StudyModeModal.vue';
-import DeckOptionsModal from './DeckOptionsModal.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -187,15 +205,122 @@ const props = withDefaults(
   }
 );
 
-defineEmits<{
-  (e: 'editDeck', deck: DeckTree): void;
-  (e: 'deleteDeck', deck: DeckTree): void;
-  (e: 'refreshDecks'): void;
+const emit = defineEmits<{
+  (e: 'study', deck: DeckTree): void;
+  (e: 'add-card', deck: DeckTree): void;
+  (e: 'create-sub', deck: DeckTree): void;
+  (e: 'options', deck: DeckTree): void;
+  (e: 'edit', deck: DeckTree): void;
+  (e: 'delete', deck: DeckTree): void;
 }>();
 
-const isExpanded = ref(props.depth < 2);
-const hasChildren = computed(() => props.deck.children && props.deck.children.length > 0);
+const deckStore = useDeckStore();
+const toastStore = useToastStore();
+const expanded = ref(!props.deck.is_collapsed);
+const menuOpen = ref(false);
+const menuRef = ref<HTMLElement | null>(null);
 
-const showStudyModal = ref(false);
-const showOptionsModal = ref(false);
+const displayName = computed(() => {
+  const parts = props.deck.name.split('::');
+  return parts[parts.length - 1];
+});
+
+const pendingCount = computed(() => {
+  return (props.deck.counts?.new || 0) + (props.deck.counts?.learning || 0) + (props.deck.counts?.due || 0);
+});
+
+function trigger(event: 'add-card' | 'create-sub' | 'options' | 'edit' | 'delete') {
+  menuOpen.value = false;
+  switch (event) {
+    case 'add-card':
+      emit('add-card', props.deck);
+      break;
+    case 'create-sub':
+      emit('create-sub', props.deck);
+      break;
+    case 'options':
+      emit('options', props.deck);
+      break;
+    case 'edit':
+      emit('edit', props.deck);
+      break;
+    case 'delete':
+      emit('delete', props.deck);
+      break;
+  }
+}
+
+async function triggerExport() {
+  menuOpen.value = false;
+  try {
+    const res = await api.get(`/import-export/export/deck/${props.deck.id}`, {
+      responseType: 'blob',
+    });
+    const url = window.URL.createObjectURL(new Blob([res.data]));
+    const link = document.createElement('a');
+    link.href = url;
+    const safeName = props.deck.name.replace(/[^\w\s-]/g, '_').replace(/\s+/g, '_');
+    link.setAttribute('download', `${safeName || 'memora_deck'}.apkg`);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.URL.revokeObjectURL(url);
+    toastStore.success('Đã xuất file .apkg thành công!');
+  } catch {
+    toastStore.error('Xuất file .apkg thất bại. Vui lòng thử lại.');
+  }
+}
+
+async function triggerSplit() {
+  menuOpen.value = false;
+  try {
+    await api.post(`/decks/${props.deck.id}/split`);
+    await deckStore.fetchDecks();
+    toastStore.success('Đã tách thành các bộ thẻ độc lập!');
+  } catch (err: any) {
+    toastStore.error(err?.response?.data?.detail || 'Không thể tách bộ thẻ này.');
+  }
+}
+
+function onDocClick(event: MouseEvent) {
+  if (menuOpen.value && menuRef.value && !menuRef.value.contains(event.target as Node)) {
+    menuOpen.value = false;
+  }
+}
+
+function onKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && menuOpen.value) {
+    menuOpen.value = false;
+  }
+}
+
+onMounted(() => {
+  document.addEventListener('click', onDocClick);
+  window.addEventListener('keydown', onKeydown);
+});
+
+onBeforeUnmount(() => {
+  document.removeEventListener('click', onDocClick);
+  window.removeEventListener('keydown', onKeydown);
+});
 </script>
+
+<style scoped>
+.menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.55rem 0.9rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: #334155;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.menu-item:hover {
+  background-color: #f8fafc;
+}
+</style>

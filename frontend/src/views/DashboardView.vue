@@ -1,339 +1,343 @@
 <template>
-  <div class="w-full max-w-7xl mx-auto px-4 sm:px-8 py-8 flex flex-col gap-8 pb-24 lg:pb-8">
-    <!-- Welcome & Quick Action Banner -->
-    <div class="relative overflow-hidden rounded-2xl bg-gradient-to-r from-surface-container-lowest via-surface-container-low to-surface-container p-6 sm:p-8 shadow-sm border border-outline-variant/20">
-      <div class="absolute -right-12 -top-12 w-64 h-64 rounded-full bg-primary-fixed-dim/20 blur-3xl pointer-events-none"></div>
-      <div class="absolute right-48 -bottom-16 w-56 h-56 rounded-full bg-secondary-fixed/25 blur-2xl pointer-events-none"></div>
-
-      <div class="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-        <div class="flex flex-col gap-2 max-w-2xl">
-          <div class="flex items-center gap-2">
-            <span class="px-2.5 py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed text-[11px] font-bold uppercase tracking-wider">
-              Phiên học hôm nay
-            </span>
-            <span class="text-xs text-outline font-medium">
-              Thuật toán mặc định: {{ activeSchedulerName }}
-            </span>
-          </div>
-          <h1 class="text-2xl sm:text-3xl font-extrabold text-on-surface tracking-tight">
-            Chào ngày mới, {{ authStore.user?.display_name || 'Học viên' }}!
-          </h1>
-          <p class="text-sm text-on-surface-variant leading-relaxed">
-            Bạn có <span class="font-bold text-primary">{{ stats?.due_count || 0 }} thẻ</span> cần ôn tập theo lịch hôm nay
-            <span v-if="(stats?.study_time_today_seconds ?? 0) > 0">
-              · Thời gian học hôm nay: <strong>{{ formatDuration(stats?.study_time_today_seconds || 0) }}</strong>
-            </span>.
-          </p>
-        </div>
-
-        <div class="flex items-center gap-3 flex-wrap">
-          <router-link
-            to="/study"
-            class="flex items-center gap-2 px-5 py-3 rounded-xl bg-primary text-on-primary font-bold text-sm shadow-[0_3px_0_0_#1a0f91] active:translate-y-[2px] active:shadow-none hover:bg-primary-container transition-all"
-          >
-            <span class="material-symbols-outlined text-lg">play_circle</span>
-            <span>Học thẻ ngay ({{ stats?.due_count || 0 }})</span>
-          </router-link>
-
-          <router-link
-            to="/study?filter_mode=lapsed_only"
-            class="flex items-center gap-2 px-4 py-3 rounded-xl bg-amber-500/10 text-amber-800 font-bold text-sm border border-amber-500/30 hover:bg-amber-500/20 transition-colors shadow-sm"
-          >
-            <span class="material-symbols-outlined text-lg text-amber-700">replay</span>
-            <span>Ôn thẻ yếu ({{ stats?.weak_cards_count ?? 0 }})</span>
-          </router-link>
-
-          <router-link
-            to="/games"
-            class="flex items-center gap-2 px-5 py-3 rounded-xl bg-surface-container-lowest text-on-surface font-bold text-sm hover:bg-surface-container-high transition-colors shadow-[0_3px_0_0_#dae2fd] active:translate-y-[2px] active:shadow-none"
-          >
-            <span class="material-symbols-outlined text-lg text-primary">sports_esports</span>
-            <span>Chơi Quiz</span>
-          </router-link>
-        </div>
+  <div class="w-full max-w-7xl mx-auto px-4 sm:px-8 py-6 sm:py-8 space-y-7">
+    <!-- Loading Skeleton -->
+    <div v-if="isLoading" class="space-y-6 animate-pulse">
+      <div class="h-32 rounded-xl bg-slate-200/70" />
+      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div v-for="i in 4" :key="i" class="h-28 rounded-xl bg-slate-200/60" />
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div v-for="i in 3" :key="i" class="h-36 rounded-xl bg-slate-200/60" />
       </div>
     </div>
 
-    <!-- Stats Error Banner -->
-    <div
-      v-if="statsError"
-      class="px-4 py-3 rounded-xl bg-red-50 border border-error/30 text-error text-xs font-semibold flex items-center justify-between gap-3"
-    >
-      <div class="flex items-center gap-2">
-        <span class="material-symbols-outlined text-base shrink-0">error</span>
-        <span>{{ statsError }}</span>
-      </div>
-      <button
-        @click="loadDashboardData"
-        type="button"
-        class="px-3 py-1 rounded-lg bg-error text-white text-[11px] font-bold hover:opacity-90 transition-opacity shrink-0"
+    <template v-else>
+      <!-- Hero Banner: Soft Ambient Gradient + 3 Crisp Action Buttons -->
+      <section
+        class="relative overflow-hidden rounded-2xl bg-gradient-to-r from-surface-container-lowest via-surface-container-low to-surface-container p-6 sm:p-7 border border-slate-200/80 shadow-xs"
       >
-        Thử lại
-      </button>
-    </div>
+        <div class="absolute -right-12 -top-12 w-64 h-64 rounded-full bg-primary-fixed-dim/20 blur-3xl pointer-events-none" />
+        <div class="absolute right-48 -bottom-16 w-56 h-56 rounded-full bg-secondary-fixed/25 blur-2xl pointer-events-none" />
 
-    <!-- 4 Key Metrics Bento Grid -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 sm:gap-6">
-      <div class="bg-surface-container-lowest rounded-2xl p-5 shadow-sm border border-outline-variant/20 flex flex-col justify-between">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-bold uppercase tracking-wider text-outline">Mục tiêu hôm nay</span>
-          <span class="material-symbols-outlined text-primary text-xl">flag</span>
-        </div>
-        <div class="my-4">
-          <div class="flex items-baseline gap-2">
-            <span class="text-3xl font-extrabold text-on-surface">{{ stats?.daily_goal.completed ?? 0 }}</span>
-            <span class="text-sm text-outline">/ {{ dailyGoalTarget }} lượt</span>
-          </div>
-          <div class="w-full h-2 rounded-full bg-surface-container-high mt-3 overflow-hidden">
-            <div
-              class="h-full rounded-full bg-primary transition-all duration-500"
-              :style="{ width: `${Math.min(100, ((stats?.daily_goal.completed ?? 0) / dailyGoalTarget) * 100)}%` }"
-            ></div>
-          </div>
-        </div>
-        <span class="text-[11px] text-on-surface-variant font-medium">Làm mới mỗi ngày lúc 04:00 sáng</span>
-      </div>
-
-      <div class="bg-surface-container-lowest rounded-2xl p-5 shadow-sm border border-outline-variant/20 flex flex-col justify-between">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-bold uppercase tracking-wider text-outline">Chuỗi ngày học</span>
-          <span class="material-symbols-outlined text-amber-600 text-xl">local_fire_department</span>
-        </div>
-        <div class="my-4">
-          <div class="flex items-baseline gap-2">
-            <span class="text-3xl font-extrabold text-amber-700">{{ stats?.user.streak_days ?? 0 }}</span>
-            <span class="text-sm text-outline">ngày liên tiếp</span>
-          </div>
-          <p class="text-xs text-on-surface-variant mt-2">
-            {{ (stats?.user.streak_days ?? 0) > 0 ? 'Tiếp tục ôn tập hôm nay để giữ chuỗi!' : 'Hoàn thành một lượt ôn hôm nay để bắt đầu chuỗi!' }}
-          </p>
-        </div>
-        <span class="text-[11px] font-bold uppercase" :class="(stats?.user.streak_days ?? 0) > 0 ? 'text-amber-700' : 'text-outline'">
-          {{ (stats?.user.streak_days ?? 0) > 0 ? 'Đang duy trì tốt' : 'Bắt đầu ngay' }}
-        </span>
-      </div>
-
-      <div class="bg-surface-container-lowest rounded-2xl p-5 shadow-sm border border-outline-variant/20 flex flex-col justify-between">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-bold uppercase tracking-wider text-outline">Tổng số thẻ</span>
-          <span class="material-symbols-outlined text-secondary text-xl">style</span>
-        </div>
-        <div class="my-4">
-          <div class="flex items-baseline gap-2">
-            <span class="text-3xl font-extrabold text-on-surface">{{ (stats?.total_cards ?? 0).toLocaleString() }}</span>
-            <span class="text-sm text-outline">thẻ</span>
-          </div>
-          <div class="flex items-center gap-2 mt-2 text-xs text-on-surface-variant">
-            <span class="text-secondary font-bold">{{ stats?.mature_cards ?? 0 }} đã thuộc</span> ·
-            <span class="text-primary font-bold">{{ stats?.new_cards ?? 0 }} thẻ mới</span>
-          </div>
-        </div>
-        <span class="text-[11px] text-outline font-medium">Trên toàn bộ các bộ thẻ của bạn</span>
-      </div>
-
-      <div class="bg-surface-container-lowest rounded-2xl p-5 shadow-sm border border-outline-variant/20 flex flex-col justify-between">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-bold uppercase tracking-wider text-outline">Tỷ lệ ghi nhớ</span>
-          <span class="material-symbols-outlined text-secondary text-xl">verified</span>
-        </div>
-        <div class="my-4">
-          <div class="flex items-baseline gap-2">
-            <span class="text-3xl font-extrabold text-secondary">
-              {{ stats?.retention_rate != null ? `${stats.retention_rate}%` : '—' }}
-            </span>
-            <span v-if="stats?.retention_rate != null" class="text-xs text-outline font-medium">chính xác</span>
-          </div>
-          <p class="text-xs text-on-surface-variant mt-2">Độ chính xác ôn tập trong 30 ngày qua</p>
-        </div>
-        <span class="text-[11px] font-bold" :class="retentionStatus.className">
-          {{ retentionStatus.label }}
-        </span>
-      </div>
-    </div>
-
-    <!-- Active Decks Section -->
-    <div class="flex flex-col gap-4">
-      <div class="flex items-center justify-between">
-        <div>
-          <h2 class="text-lg font-bold text-on-surface">Bộ thẻ của bạn</h2>
-          <p class="text-xs text-on-surface-variant">Chọn bộ thẻ để bắt đầu phiên học, tùy chỉnh mục tiêu riêng hoặc chơi Quiz</p>
-        </div>
-        <router-link
-          to="/library"
-          class="text-xs font-bold text-primary hover:underline flex items-center gap-1"
-        >
-          <span>Xem tất cả trong Thư viện</span>
-          <span class="material-symbols-outlined text-base">arrow_forward</span>
-        </router-link>
-      </div>
-
-      <div
-        v-if="!deckStore.isLoading && deckStore.decks.length === 0"
-        class="bg-surface-container-lowest rounded-2xl p-8 border border-dashed border-outline-variant/40 text-center flex flex-col items-center gap-3"
-      >
-        <div class="w-14 h-14 rounded-2xl bg-primary-fixed/40 text-primary flex items-center justify-center">
-          <span class="material-symbols-outlined text-3xl">library_add</span>
-        </div>
-        <div class="flex flex-col gap-1">
-          <h3 class="font-bold text-base text-on-surface">Chưa có bộ thẻ nào</h3>
-          <p class="text-xs text-on-surface-variant max-w-md">
-            Hãy tạo bộ thẻ mới hoặc nhập file Anki (.apkg) trong Thư viện để bắt đầu học và chơi Quiz.
-          </p>
-        </div>
-        <router-link
-          to="/library"
-          class="mt-1 px-5 py-2.5 rounded-xl bg-primary text-on-primary text-xs font-bold shadow-[0_3px_0_0_#1a0f91] active:translate-y-[2px] active:shadow-none hover:bg-primary-container transition-all"
-        >
-          Đi tới Thư viện
-        </router-link>
-      </div>
-
-      <div v-else class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        <div
-          v-for="deck in deckStore.decks.slice(0, 6)"
-          :key="deck.id"
-          class="bg-surface-container-lowest rounded-2xl p-5 border border-outline-variant/20 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between gap-4"
-        >
-          <div>
-            <div class="flex items-start justify-between gap-2">
-              <h3 class="font-bold text-base text-on-surface line-clamp-1" :title="deck.name">{{ deck.name }}</h3>
-              <div class="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  @click="openDeckOptions(deck)"
-                  class="p-1 rounded-lg text-outline hover:text-primary hover:bg-surface-container transition-colors"
-                  title="Cài đặt mục tiêu mỗi ngày & thuật toán bộ thẻ"
-                >
-                  <span class="material-symbols-outlined text-base">tune</span>
-                </button>
-                <span class="px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-[11px] font-semibold">
-                  {{ deck.total_cards.toLocaleString() }} thẻ
-                </span>
-              </div>
-            </div>
-            <p class="text-xs text-on-surface-variant line-clamp-2 mt-1">{{ deck.description || 'Chưa có mô tả cho bộ thẻ này.' }}</p>
-            <p v-if="deck.daily_goal" class="text-[11px] text-outline font-medium mt-1.5">
-              Mục tiêu: {{ deck.daily_goal.new_done_today }}/{{ deck.daily_goal.new_per_day + deck.daily_goal.extra_new_today }} thẻ mới · {{ deck.daily_goal.fsrs_enabled ? 'FSRS-5' : 'SM-2' }}
+        <div class="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div class="space-y-1.5 max-w-xl">
+            <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
+              Chào ngày mới, {{ fullName }}!
+            </h1>
+            <p class="text-sm text-slate-600">
+              Hôm nay bạn có <strong class="text-primary">{{ totalDueAndLearning }} thẻ ôn tập</strong>
+              và <strong class="text-emerald-700">{{ totalNewToday }} thẻ mới</strong>.
             </p>
           </div>
 
-          <div class="flex items-center gap-2 text-xs">
-            <span class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold text-[11px]">
-              {{ deck.counts.new }} Mới
-            </span>
-            <span class="px-2 py-0.5 rounded bg-amber-50 text-amber-700 font-semibold text-[11px]">
-              {{ deck.counts.learning }} Đang học
-            </span>
-            <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold text-[11px]">
-              {{ deck.counts.due }} Đến hạn
-            </span>
-          </div>
-
-          <div class="flex items-center gap-2 pt-2 border-t border-surface-container-high/40">
+          <div class="flex flex-wrap items-center gap-2.5 shrink-0">
             <router-link
-              :to="`/study?deck_id=${deck.id}`"
-              class="flex-1 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold text-center hover:bg-primary-container transition-colors"
+              to="/study"
+              class="inline-flex items-center gap-2 rounded-xl bg-primary hover:bg-indigo-700 px-5 py-2.5 text-sm font-bold text-white transition-colors"
             >
-              Học ngay
+              <span class="material-symbols-outlined text-[19px]" aria-hidden="true">play_circle</span>
+              <span>Học thẻ ngay ({{ totalPendingToday }})</span>
             </router-link>
+
             <router-link
-              :to="`/games?deck_id=${deck.id}`"
-              class="flex-1 py-2 rounded-xl bg-surface-container-low text-on-surface text-xs font-bold text-center hover:bg-surface-container-high transition-colors"
+              to="/study?filter_mode=lapsed_only"
+              class="inline-flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-100/80 hover:bg-amber-200/80 px-4 py-2.5 text-sm font-bold text-amber-950 transition-colors"
             >
-              Quiz
+              <span class="material-symbols-outlined text-[19px] text-amber-800" aria-hidden="true">replay</span>
+              <span>Ôn thẻ yếu ({{ weakCount }})</span>
+            </router-link>
+
+            <router-link
+              to="/games"
+              class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-4 py-2.5 text-sm font-bold text-slate-800 transition-colors"
+            >
+              <span class="material-symbols-outlined text-[19px] text-primary" aria-hidden="true">sports_esports</span>
+              <span>Chơi Quiz</span>
             </router-link>
           </div>
         </div>
-      </div>
-    </div>
+      </section>
 
-    <DeckOptionsModal
-      v-if="optionsDeck"
-      :show="!!optionsDeck"
-      :deck-id="optionsDeck.id"
-      :deck-name="optionsDeck.name"
-      @close="optionsDeck = null"
-      @saved="loadDashboardData"
+      <!-- 4 Compact KPI Cards (Concise, Zero Filler Text) -->
+      <section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div class="rounded-2xl border border-slate-200 bg-white p-5 flex flex-col justify-between gap-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Mục tiêu hôm nay</span>
+            <span class="material-symbols-outlined text-[20px] text-primary" aria-hidden="true">flag</span>
+          </div>
+          <div class="flex items-baseline gap-1.5">
+            <span class="text-3xl font-extrabold text-slate-900">{{ completedToday }}</span>
+            <span class="text-sm font-medium text-slate-500">/ {{ dailyTarget }} lượt</span>
+          </div>
+          <div class="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
+            <div
+              class="h-full rounded-full bg-primary transition-all duration-500"
+              :style="{ width: `${progressPercent}%` }"
+            />
+          </div>
+        </div>
+
+        <div class="rounded-2xl border border-slate-200 bg-white p-5 flex flex-col justify-between gap-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Chuỗi ngày học</span>
+            <span class="material-symbols-outlined text-[20px] text-amber-600" aria-hidden="true">
+              local_fire_department
+            </span>
+          </div>
+          <div class="flex items-baseline gap-1.5">
+            <span class="text-3xl font-extrabold text-amber-700">{{ streakDays }}</span>
+            <span class="text-sm font-medium text-slate-500">ngày liên tiếp</span>
+          </div>
+        </div>
+
+        <div class="rounded-2xl border border-slate-200 bg-white p-5 flex flex-col justify-between gap-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Tổng số thẻ</span>
+            <span class="material-symbols-outlined text-[20px] text-emerald-700" aria-hidden="true">style</span>
+          </div>
+          <div class="flex items-baseline gap-1.5">
+            <span class="text-3xl font-extrabold text-slate-900">{{ totalCards.toLocaleString() }}</span>
+            <span class="text-sm font-medium text-slate-500">thẻ</span>
+          </div>
+          <p class="text-xs font-semibold text-slate-500">
+            <span class="text-emerald-700">{{ matureCards.toLocaleString() }} đã thuộc</span>
+            ·
+            <span class="text-primary">{{ newCards.toLocaleString() }} thẻ mới</span>
+          </p>
+        </div>
+
+        <div class="rounded-2xl border border-slate-200 bg-white p-5 flex flex-col justify-between gap-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Tỷ lệ ghi nhớ</span>
+            <span class="material-symbols-outlined text-[20px] text-emerald-700" aria-hidden="true">verified</span>
+          </div>
+          <div class="flex items-baseline gap-1.5">
+            <span class="text-3xl font-extrabold text-emerald-700">
+              {{ retentionRate !== null ? `${retentionRate}%` : '—' }}
+            </span>
+            <span v-if="retentionRate !== null" class="text-sm font-medium text-slate-500">30 ngày</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Empty Onboarding State (0 decks) -->
+      <section
+        v-if="flatDecks.length === 0"
+        class="rounded-2xl border border-slate-200 bg-white p-8 sm:p-10 text-center"
+      >
+        <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-100 text-primary">
+          <span class="material-symbols-outlined text-[28px]" aria-hidden="true">auto_stories</span>
+        </div>
+        <h2 class="mt-4 text-lg font-bold text-slate-900">Chưa có bộ thẻ nào</h2>
+
+        <div class="mt-5 flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            :disabled="isCreatingSample"
+            class="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-60 transition-colors cursor-pointer"
+            @click="handleCreateSample"
+          >
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">auto_awesome</span>
+            <span>{{ isCreatingSample ? 'Đang tạo bộ thẻ...' : 'Tạo bộ thẻ mẫu (12 thẻ)' }}</span>
+          </button>
+
+          <router-link
+            to="/library?action=import"
+            class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+          >
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">upload_file</span>
+            <span>Nhập file .apkg</span>
+          </router-link>
+
+          <router-link
+            to="/library?action=create"
+            class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+          >
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">add</span>
+            <span>Tự tạo bộ thẻ</span>
+          </router-link>
+        </div>
+      </section>
+
+      <!-- Active Decks Grid -->
+      <section v-else class="space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-lg font-bold text-slate-900">Bộ thẻ của bạn</h2>
+          <router-link
+            to="/library"
+            class="inline-flex items-center gap-1 text-sm font-bold text-primary hover:underline"
+          >
+            <span>Xem tất cả ({{ deckStore.decks.length }})</span>
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_forward</span>
+          </router-link>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <article
+            v-for="deck in topDecks"
+            :key="deck.id"
+            class="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 hover:border-primary/40 transition-all"
+          >
+            <div>
+              <div class="flex items-start justify-between gap-3">
+                <h3 class="text-base font-bold text-slate-900 line-clamp-2">{{ deck.name }}</h3>
+                <span
+                  v-if="pendingCount(deck) > 0"
+                  class="shrink-0 rounded-md bg-indigo-100 px-2.5 py-0.5 text-xs font-bold text-indigo-900"
+                >
+                  {{ pendingCount(deck) }} cần học
+                </span>
+              </div>
+              <p class="mt-1.5 text-xs text-slate-500">
+                {{ deck.total_cards.toLocaleString() }} thẻ
+              </p>
+            </div>
+
+            <div class="mt-5 flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                class="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-primary hover:bg-indigo-700 text-white px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer"
+                @click="openStudyModal(deck)"
+              >
+                <span class="material-symbols-outlined text-[17px]" aria-hidden="true">school</span>
+                <span>Học ngay</span>
+              </button>
+
+              <router-link
+                :to="`/games?deck_id=${deck.id}`"
+                class="inline-flex items-center justify-center rounded-xl border border-slate-200 p-2 text-slate-700 hover:bg-slate-50 hover:text-primary transition-colors"
+                title="Chơi Quiz"
+                aria-label="Chơi Quiz cho bộ thẻ này"
+              >
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">sports_esports</span>
+              </router-link>
+
+              <router-link
+                :to="`/decks/${deck.id}/network`"
+                class="inline-flex items-center justify-center rounded-xl border border-slate-200 p-2 text-slate-700 hover:bg-slate-50 hover:text-primary transition-colors"
+                title="Mạng tri thức AI"
+                aria-label="Xem Mạng tri thức AI"
+              >
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">hub</span>
+              </router-link>
+            </div>
+          </article>
+        </div>
+      </section>
+    </template>
+
+    <StudyModeModal
+      :show="studyModalOpen"
+      :deck-id="selectedDeck?.id || 0"
+      :deck-name="selectedDeck?.name || ''"
+      @close="studyModalOpen = false"
     />
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { computed, onMounted, ref } from 'vue';
+import api from '../api/client';
 import { useAuthStore } from '../stores/auth';
 import { useDeckStore } from '../stores/deck';
-import DeckOptionsModal from '../components/deck/DeckOptionsModal.vue';
-import api from '../api/client';
-import type { StatsOverview, DeckTree } from '../types';
+import { useToastStore } from '../stores/toast';
+import type { DeckTree, StatsOverview } from '../types';
+import StudyModeModal from '../components/knowledge/StudyModeModal.vue';
 
 const authStore = useAuthStore();
 const deckStore = useDeckStore();
-const stats = ref<StatsOverview | null>(null);
-const statsError = ref<string | null>(null);
-const optionsDeck = ref<DeckTree | null>(null);
+const toastStore = useToastStore();
 
-const activeSchedulerName = computed(() =>
-  authStore.user?.preferred_scheduler === 'sm2' ? 'Anki SM-2' : 'FSRS-5'
+const overview = ref<StatsOverview | null>(null);
+const isLoading = ref(true);
+const isCreatingSample = ref(false);
+const studyModalOpen = ref(false);
+const selectedDeck = ref<DeckTree | null>(null);
+
+const fullName = computed(() => authStore.user?.display_name || overview.value?.user?.name || 'Học viên');
+const completedToday = computed(() => overview.value?.daily_goal?.completed || 0);
+const dailyTarget = computed(() => Math.max(1, overview.value?.daily_goal?.target || 50));
+const progressPercent = computed(() => Math.min(100, Math.round((completedToday.value / dailyTarget.value) * 100)));
+const dueCount = computed(() => overview.value?.due_count || 0);
+const weakCount = computed(() => overview.value?.weak_cards_count || 0);
+const streakDays = computed(() => overview.value?.user?.streak_days ?? authStore.user?.streak_days ?? 0);
+const totalCards = computed(() => overview.value?.total_cards || 0);
+const matureCards = computed(() => overview.value?.mature_cards || 0);
+const newCards = computed(() => overview.value?.new_cards || 0);
+const retentionRate = computed(() => overview.value?.retention_rate ?? null);
+
+const flatDecks = computed(() => {
+  const result: DeckTree[] = [];
+  const walk = (nodes: DeckTree[]) => {
+    for (const node of nodes) {
+      result.push(node);
+      if (node.children?.length) walk(node.children);
+    }
+  };
+  walk(deckStore.decks);
+  return result;
+});
+
+const topDecks = computed(() => {
+  const score = (d: DeckTree) => {
+    const active = (d.counts?.learning || 0) + (d.counts?.due || 0);
+    const pending = active + (d.counts?.new || 0);
+    // Prioritize decks with active study goals/pending cards first
+    if (pending > 0) return 100000 + pending * 10 + active;
+    if (d.name.endsWith('N4')) return 5000;
+    if (d.name.endsWith('N5')) return 4000;
+    if (d.name.endsWith('N2')) return 2000;
+    if (d.name.endsWith('N1')) return 1000;
+    return 0;
+  };
+  return [...deckStore.decks].sort((a, b) => score(b) - score(a)).slice(0, 6);
+});
+
+const totalDueAndLearning = computed(() => {
+  if (deckStore.decks.length === 0) return dueCount.value;
+  return deckStore.decks.reduce((acc, d) => acc + (d.counts?.learning || 0) + (d.counts?.due || 0), 0);
+});
+
+const totalNewToday = computed(() =>
+  deckStore.decks.reduce((acc, d) => acc + (d.counts?.new || 0), 0)
 );
 
-const dailyGoalTarget = computed(() => {
-  return stats.value?.daily_goal.target || authStore.user?.daily_goal || 50;
-});
+const totalPendingToday = computed(() => totalDueAndLearning.value + totalNewToday.value);
 
-const retentionStatus = computed(() => {
-  const rate = stats.value?.retention_rate;
-  if (rate == null) {
-    return { label: 'Chưa có dữ liệu ôn tập', className: 'text-outline' };
-  }
-  if (rate >= 85) {
-    return { label: 'Ghi nhớ rất tốt', className: 'text-secondary' };
-  }
-  if (rate >= 70) {
-    return { label: 'Mức ghi nhớ ổn định', className: 'text-amber-700' };
-  }
-  return { label: 'Cần ôn tập thêm', className: 'text-error' };
-});
-
-function formatDuration(secs: number): string {
-  if (secs < 60) return `${secs} giây`;
-  const mins = Math.floor(secs / 60);
-  if (mins < 60) return `${mins} phút`;
-  const hrs = Math.floor(mins / 60);
-  return `${hrs} giờ ${mins % 60} phút`;
+function pendingCount(deck: DeckTree): number {
+  return (deck.counts?.new || 0) + (deck.counts?.learning || 0) + (deck.counts?.due || 0);
 }
 
-function openDeckOptions(deck: DeckTree) {
-  optionsDeck.value = deck;
+function openStudyModal(deck: DeckTree) {
+  selectedDeck.value = deck;
+  studyModalOpen.value = true;
 }
 
-async function loadDashboardData() {
-  statsError.value = null;
+async function loadData() {
+  isLoading.value = true;
   try {
-    await deckStore.fetchDecks();
-  } catch (err) {
-    console.error('Failed to load decks:', err);
+    const [statsRes] = await Promise.all([api.get('/stats/overview'), deckStore.fetchDecks()]);
+    overview.value = statsRes.data;
+  } catch {
+    toastStore.error('Không thể tải dữ liệu trang chủ. Vui lòng thử lại.');
+  } finally {
+    isLoading.value = false;
   }
+}
+
+async function handleCreateSample() {
+  isCreatingSample.value = true;
   try {
-    const res = await api.get('/stats/overview');
-    stats.value = res.data;
-  } catch (err: any) {
-    statsError.value =
-      err?.response?.data?.detail || 'Không thể tải thống kê học tập. Vui lòng thử lại.';
+    await deckStore.createSampleDeck();
+    const statsRes = await api.get('/stats/overview');
+    overview.value = statsRes.data;
+    toastStore.success('Đã tạo bộ thẻ mẫu gồm 12 thẻ Web & AI!');
+  } catch {
+    toastStore.error('Không thể tạo bộ thẻ mẫu lúc này.');
+  } finally {
+    isCreatingSample.value = false;
   }
 }
 
-function handleVisibilityChange() {
-  if (document.visibilityState === 'visible') {
-    loadDashboardData();
-  }
-}
-
-onMounted(() => {
-  loadDashboardData();
-  document.addEventListener('visibilitychange', handleVisibilityChange);
-});
-
-onUnmounted(() => {
-  document.removeEventListener('visibilitychange', handleVisibilityChange);
-});
+onMounted(loadData);
 </script>

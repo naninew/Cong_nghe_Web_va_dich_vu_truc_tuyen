@@ -24,13 +24,18 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_SECRET: str = ""
     ENABLE_DEV_LOGIN: bool = True
 
-    # Database
+    # Database & Cache
     DATABASE_URL: str = "sqlite+aiosqlite:///./memora.db"
     # When deployed with postgres: postgresql+asyncpg://postgres:postgres_secret@postgres:5432/memora_db
+    REDIS_URL: str = ""
+    INSTANCE_NAME: str = ""
+    AUTO_SEED_DEMO_DATA: bool = True
 
     # CORS
     CORS_ORIGINS: List[str] = [
         "http://localhost",
+        "https://localhost",
+        "http://127.0.0.1",
         "http://localhost:3000",
         "http://localhost:5173",
         "http://localhost:8080",
@@ -52,7 +57,9 @@ class Settings(BaseSettings):
 
     # --- Knowledge Network: Graph parameters ---
     KN_TOP_K: int = 10
-    KN_SIMILARITY_THRESHOLD: float = 0.7
+    KN_SIMILARITY_THRESHOLD: float = 0.64
+    KN_SEMANTIC_WEIGHT: float = 0.70
+    KN_LEXICAL_WEIGHT: float = 0.30
     # A deck (with its subdecks) larger than this cannot be turned into a
     # knowledge network in one go: the KNN pass is quadratic on the SQLite
     # fallback and the resulting graph would not fit in a browser.

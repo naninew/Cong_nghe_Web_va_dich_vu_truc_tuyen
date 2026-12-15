@@ -17,6 +17,10 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy import and_, func
 
 from ..core.config import settings
+from ..core.cache import cache_store
+
+_QUIZ_CACHE_PREFIX = "memora:quiz_session:"
+_QUIZ_CACHE_TTL = 7200
 from ..models.user import User
 from ..models.card import Card, Note
 from ..models.notetype import Notetype, NotetypeField
@@ -30,6 +34,7 @@ from ..schemas.study import (
 )
 from .study_service import StudyService, _detect_mcq_fields, _extract_image_url
 from .deck_service import DeckService
+from .kn.vector_store import VectorStore
 from ..anki_core.models import Rating
 
 # In-memory store for active quiz sessions (session_id -> dict with correct answers & state)
@@ -254,6 +259,7 @@ class GameService:
         question_field: Optional[str] = None,
         answer_field: Optional[str] = None,
         hint_field: Optional[str] = None,
+        smart_distractors: bool = True,
     ) -> StartGameResponse:
         if direction == "custom":
             selected_custom = [
@@ -341,6 +347,8 @@ class GameService:
             c.id: _extract_card_info(c, user_id, question_field, answer_field, hint_field)
             for c in distractor_pool_cards
         }
+        scope_deck_ids = list({c.deck_id for c in distractor_pool_cards})
+        vector_store = VectorStore(db) if smart_distractors else None
 
         for card in chosen_cards:
             info = all_card_info[card.id]
@@ -348,6 +356,7 @@ class GameService:
             a_text = info["answer"]
             h_text = info["hint"]
             img_url = info["image_url"]
+            ai_distractors_used = False
 
             if info["is_native_mcq"] and direction != "custom":
                 prompt_text = q_text
@@ -359,30 +368,77 @@ class GameService:
                 is_native_mcq = True
             else:
                 is_native_mcq = False
+                field_key = "question" if direction == "back_to_front" else "answer"
                 if direction == "back_to_front":
                     prompt_text = a_text
                     correct_answer = q_text
-                    context_hint = h_text
-                    other_candidates = [
-                        ci["question"]
-                        for cid, ci in all_card_info.items()
-                        if cid != card.id and ci["question"] and ci["question"] != correct_answer
-                    ]
                 else:
                     prompt_text = q_text
                     correct_answer = a_text
-                    context_hint = h_text
-                    other_candidates = [
-                        ci["answer"]
-                        for cid, ci in all_card_info.items()
-                        if cid != card.id and ci["answer"] and ci["answer"] != correct_answer
-                    ]
+                context_hint = h_text
 
+                # AI Smart Distractors: query semantic nearest neighbours via pgvector/numpy
+                semantic_candidates: List[str] = []
+                if vector_store is not None and scope_deck_ids:
+                    try:
+                        neighbours = await vector_store.knn(
+                            user_id=user_id,
+                            deck_ids=scope_deck_ids,
+                            card_id=card.id,
+                            k=12,
+                            threshold=0.0,
+                        )
+                        if neighbours:
+                            nbr_ids = [nid for nid, _ in neighbours]
+                            missing_ids = [nid for nid in nbr_ids if nid not in all_card_info]
+                            if missing_ids:
+                                extra_nbr_stmt = (
+                                    select(Card)
+                                    .options(
+                                        selectinload(Card.note)
+                                        .selectinload(Note.notetype)
+                                        .selectinload(Notetype.fields)
+                                    )
+                                    .where(Card.user_id == user_id, Card.id.in_(missing_ids))
+                                )
+                                for nc in (await db.execute(extra_nbr_stmt)).scalars().all():
+                                    all_card_info[nc.id] = _extract_card_info(
+                                        nc, user_id, question_field, answer_field, hint_field
+                                    )
+                            for nid in nbr_ids:
+                                ci = all_card_info.get(nid)
+                                if not ci:
+                                    continue
+                                val = ci[field_key]
+                                if val and val != correct_answer and val not in semantic_candidates:
+                                    semantic_candidates.append(val)
+                                if len(semantic_candidates) >= 3:
+                                    break
+                    except Exception:
+                        semantic_candidates = []
+
+                other_candidates = [
+                    ci[field_key]
+                    for cid, ci in all_card_info.items()
+                    if cid != card.id and ci[field_key] and ci[field_key] != correct_answer
+                ]
                 unique_candidates = list(dict.fromkeys(other_candidates))
-                while len(unique_candidates) < 3:
-                    unique_candidates.append(f"Lựa chọn {len(unique_candidates) + 1}")
+                if len(semantic_candidates) >= 3:
+                    distractors = semantic_candidates[:3]
+                    ai_distractors_used = True
+                else:
+                    chosen_list = list(semantic_candidates)
+                    remaining_pool = [c for c in unique_candidates if c not in chosen_list]
+                    needed = 3 - len(chosen_list)
+                    if len(remaining_pool) >= needed:
+                        chosen_list.extend(random.sample(remaining_pool, needed))
+                    else:
+                        chosen_list.extend(remaining_pool)
+                    while len(chosen_list) < 3:
+                        chosen_list.append(f"Lựa chọn {len(chosen_list) + 1}")
+                    distractors = chosen_list[:3]
+                    ai_distractors_used = len(semantic_candidates) > 0
 
-                distractors = random.sample(unique_candidates, 3)
                 all_opts = [correct_answer] + distractors
                 random.shuffle(all_opts)
 
@@ -406,6 +462,7 @@ class GameService:
                     direction=direction,
                     options=quiz_options,
                     is_native_mcq=is_native_mcq,
+                    ai_distractors_used=ai_distractors_used,
                 )
             )
 
@@ -423,17 +480,19 @@ class GameService:
                 "answered": False,
             }
 
-        active_quiz_cache[session.id] = {
+        payload = {
             "user_id": user_id,
             "srs_sync": srs_sync,
             "mode": mode,
-            "cards": session_cache,
+            "cards": {str(k): v for k, v in session_cache.items()},
             "score": 0,
             "combo": 0,
             "correct_count": 0,
             "total_xp": 0,
-            "start_time": datetime.utcnow(),
+            "start_time": datetime.utcnow().isoformat(),
         }
+        active_quiz_cache[session.id] = payload
+        await cache_store.set_json(f"{_QUIZ_CACHE_PREFIX}{session.id}", payload, ttl_seconds=_QUIZ_CACHE_TTL)
 
         return StartGameResponse(
             session_id=session.id,
@@ -451,13 +510,15 @@ class GameService:
         selected_key: str,
         response_time_ms: int = 0,
     ) -> SubmitGameAnswerResponse:
-        session_data = active_quiz_cache.get(session_id)
+        session_data = await cache_store.get_json(f"{_QUIZ_CACHE_PREFIX}{session_id}")
+        if not session_data:
+            session_data = active_quiz_cache.get(session_id)
         if not session_data:
             raise ValueError("Phiên chơi không tồn tại hoặc đã hết hạn.")
         if session_data.get("user_id") != user.id:
             raise ValueError("Bạn không có quyền truy cập phiên chơi này.")
 
-        card_info = session_data["cards"].get(card_id)
+        card_info = session_data["cards"].get(str(card_id)) or session_data["cards"].get(card_id)
         if not card_info:
             raise ValueError(f"Thẻ {card_id} không thuộc phiên chơi này.")
         if card_info.get("answered"):
@@ -537,6 +598,8 @@ class GameService:
         )
         db.add(ans_record)
         await db.commit()
+        active_quiz_cache[session_id] = session_data
+        await cache_store.set_json(f"{_QUIZ_CACHE_PREFIX}{session_id}", session_data, ttl_seconds=_QUIZ_CACHE_TTL)
 
         return SubmitGameAnswerResponse(
             is_correct=is_correct,
@@ -564,10 +627,19 @@ class GameService:
         if user_id and session.user_id != user_id:
             raise PermissionError("Bạn không có quyền truy cập phiên chơi này.")
 
-        session_data = active_quiz_cache.pop(session_id, None)
+        session_data = await cache_store.pop_json(f"{_QUIZ_CACHE_PREFIX}{session_id}")
+        local_data = active_quiz_cache.pop(session_id, None)
+        if not session_data:
+            session_data = local_data
 
         if session_data:
-            duration = int((datetime.utcnow() - session_data["start_time"]).total_seconds())
+            raw_start = session_data.get("start_time")
+            start_dt = (
+                datetime.fromisoformat(raw_start)
+                if isinstance(raw_start, str)
+                else (raw_start or datetime.utcnow())
+            )
+            duration = max(0, int((datetime.utcnow() - start_dt).total_seconds()))
             session.score = session_data["score"]
             session.xp_earned = session_data["total_xp"]
             session.correct_count = session_data["correct_count"]

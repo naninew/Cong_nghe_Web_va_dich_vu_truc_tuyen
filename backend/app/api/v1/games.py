@@ -18,6 +18,7 @@ from ...schemas.study import (
 )
 from ...services.game_service import GameService
 from ...core.deps import get_current_user
+from ...core.cache import cache_store
 
 router = APIRouter(prefix="/games", tags=["games"])
 
@@ -54,6 +55,7 @@ async def start_quiz_session(
             question_field=req.question_field,
             answer_field=req.answer_field,
             hint_field=req.hint_field,
+            smart_distractors=req.smart_distractors,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -72,7 +74,7 @@ async def submit_quiz_answer(
     - Incorrect -> Card marked forgotten (Again rating, lapse incremented).
     """
     try:
-        return await GameService.submit_answer(
+        res = await GameService.submit_answer(
             db=db,
             user=user,
             session_id=req.session_id,
@@ -80,6 +82,8 @@ async def submit_quiz_answer(
             selected_key=req.selected_key,
             response_time_ms=req.response_time_ms,
         )
+        await cache_store.delete(f"memora:stats_overview:{user.id}")
+        return res
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 

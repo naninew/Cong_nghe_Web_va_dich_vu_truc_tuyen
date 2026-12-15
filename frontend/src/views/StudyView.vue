@@ -3,7 +3,7 @@
     <!-- Top Study Session Header -->
     <header class="w-full flex items-center justify-between text-xs font-semibold text-on-surface-variant mb-4 gap-2">
       <div class="flex items-center gap-2 min-w-0">
-        <router-link to="/library" class="p-1.5 rounded-lg hover:bg-surface-container transition-colors shrink-0" title="Quay lại Thư viện">
+        <router-link to="/library" class="p-1.5 rounded-xl hover:bg-surface-container transition-colors shrink-0" title="Quay lại Thư viện">
           <span class="material-symbols-outlined text-lg">arrow_back</span>
         </router-link>
         <span class="font-bold text-on-surface truncate max-w-[200px] sm:max-w-md">
@@ -11,7 +11,7 @@
         </span>
         <span
           v-if="studyStore.currentMode === 'knowledge'"
-          class="px-2.5 py-1 rounded-lg bg-primary-fixed text-on-primary-fixed text-[11px] font-bold flex items-center gap-1 shrink-0"
+          class="px-2.5 py-1 rounded-xl bg-primary-fixed text-on-primary-fixed text-[11px] font-bold flex items-center gap-1 shrink-0"
           title="Thẻ mới được chọn theo mối liên quan ngữ nghĩa trong Mạng tri thức"
         >
           <span class="material-symbols-outlined text-sm leading-none">hub</span>
@@ -19,20 +19,20 @@
         </span>
         <span
           v-else-if="studyStore.currentFilterMode === 'lapsed_only'"
-          class="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 text-[11px] font-bold shrink-0"
+          class="px-2.5 py-1 rounded-xl bg-amber-100 text-amber-800 text-[11px] font-bold shrink-0"
         >
           Ôn thẻ yếu
         </span>
         <span
           v-else
-          class="px-2.5 py-1 rounded-lg bg-surface-container text-on-surface-variant text-[11px] font-bold shrink-0"
+          class="px-2.5 py-1 rounded-xl bg-surface-container text-on-surface-variant text-[11px] font-bold shrink-0"
         >
           {{ activeSchedulerLabel }}
         </span>
         <router-link
           v-if="studyStore.currentCard?.deck_id"
           :to="`/decks/${studyStore.currentCard.deck_id}/stats`"
-          class="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-container hover:bg-surface-container-high text-[11px] font-bold text-primary transition-colors shadow-sm shrink-0"
+          class="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-surface-container hover:bg-surface-container-high text-[11px] font-bold text-primary transition-colors shadow-sm shrink-0"
           title="Xem thống kê bộ thẻ"
         >
           <span class="material-symbols-outlined text-sm leading-none">insights</span>
@@ -42,13 +42,13 @@
 
       <!-- Card Queue Counters -->
       <div class="flex items-center gap-2 font-mono shrink-0">
-        <span class="px-2.5 py-1 rounded-lg bg-blue-100 text-blue-800 text-xs font-bold" title="Thẻ mới còn lại trong mục tiêu hôm nay">
+        <span class="px-2.5 py-1 rounded-xl bg-blue-100 text-blue-800 text-xs font-bold" title="Thẻ mới còn lại trong mục tiêu hôm nay">
           {{ studyStore.remainingCounts.new }} Mới
         </span>
-        <span class="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 text-xs font-bold" title="Thẻ đang học lại">
+        <span class="px-2.5 py-1 rounded-xl bg-amber-100 text-amber-800 text-xs font-bold" title="Thẻ đang học lại">
           {{ studyStore.remainingCounts.learning }} Đang học
         </span>
-        <span class="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 text-xs font-bold" title="Thẻ đến hạn ôn tập hôm nay">
+        <span class="px-2.5 py-1 rounded-xl bg-emerald-100 text-emerald-800 text-xs font-bold" title="Thẻ đến hạn ôn tập hôm nay">
           {{ studyStore.remainingCounts.due }} Cần ôn
         </span>
       </div>
@@ -133,11 +133,26 @@
 
     <!-- Active 3D Flashcard Viewport -->
     <main v-else class="w-full flex flex-col items-center my-auto max-w-2xl relative">
+      <!-- AI Knowledge Network Recommendation Strip -->
+      <div
+        v-if="studyStore.currentCard?.ai_reason"
+        class="w-full mb-3 flex items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/80 px-3.5 py-2 text-xs text-indigo-950"
+      >
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="material-symbols-outlined text-[17px] text-primary shrink-0" aria-hidden="true">hub</span>
+          <span class="truncate">
+            AI nối tiếp từ: <strong>{{ studyStore.currentCard.ai_reason.related_label }}</strong>
+          </span>
+        </div>
+        <span class="shrink-0 rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-primary border border-indigo-100">
+          Tương đồng {{ Math.round(studyStore.currentCard.ai_reason.similarity * 100) }}%
+        </span>
+      </div>
       <!-- Floating Swipe Action Badges -->
       <transition name="fade">
         <div
           v-if="activeSwipeDirection === 'good'"
-          class="absolute top-6 right-6 z-30 px-4 py-2 rounded-2xl bg-blue-600 text-white font-extrabold text-sm shadow-xl flex items-center gap-1.5 pointer-events-none"
+          class="absolute top-6 right-6 z-30 px-4 py-2 rounded-xl bg-blue-600 text-white font-extrabold text-sm shadow-xl flex items-center gap-1.5 pointer-events-none"
         >
           <span>Tốt</span>
           <span class="material-symbols-outlined text-base">arrow_forward</span>
@@ -147,7 +162,7 @@
       <transition name="fade">
         <div
           v-if="activeSwipeDirection === 'again'"
-          class="absolute top-6 left-6 z-30 px-4 py-2 rounded-2xl bg-red-600 text-white font-extrabold text-sm shadow-xl flex items-center gap-1.5 pointer-events-none"
+          class="absolute top-6 left-6 z-30 px-4 py-2 rounded-xl bg-red-600 text-white font-extrabold text-sm shadow-xl flex items-center gap-1.5 pointer-events-none"
         >
           <span class="material-symbols-outlined text-base">arrow_back</span>
           <span>Quên</span>
@@ -157,7 +172,7 @@
       <transition name="fade">
         <div
           v-if="activeSwipeDirection === 'easy'"
-          class="absolute top-6 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-2xl bg-emerald-600 text-white font-extrabold text-sm shadow-xl flex items-center gap-1.5 pointer-events-none"
+          class="absolute top-6 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-xl bg-emerald-600 text-white font-extrabold text-sm shadow-xl flex items-center gap-1.5 pointer-events-none"
         >
           <span class="material-symbols-outlined text-base">arrow_upward</span>
           <span>Dễ</span>
@@ -167,7 +182,7 @@
       <transition name="fade">
         <div
           v-if="activeSwipeDirection === 'hard'"
-          class="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-2xl bg-amber-600 text-white font-extrabold text-sm shadow-xl flex items-center gap-1.5 pointer-events-none"
+          class="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-xl bg-amber-600 text-white font-extrabold text-sm shadow-xl flex items-center gap-1.5 pointer-events-none"
         >
           <span class="material-symbols-outlined text-base">arrow_downward</span>
           <span>Khó</span>
@@ -252,7 +267,7 @@
                     @click.stop="selectedMcqChoice = opt.key; toggleFlip()"
                     class="w-full p-3 rounded-xl border border-outline-variant/30 bg-surface-container-low/60 hover:border-primary/50 hover:bg-primary-fixed/15 transition-colors flex items-start gap-2.5 text-xs sm:text-sm"
                   >
-                    <span class="w-6 h-6 rounded-lg bg-surface-container-high font-bold flex items-center justify-center shrink-0 text-xs">
+                    <span class="w-6 h-6 rounded-xl bg-surface-container-high font-bold flex items-center justify-center shrink-0 text-xs">
                       {{ opt.key }}
                     </span>
                     <span class="font-medium text-on-surface leading-snug">{{ opt.label }}</span>
@@ -269,7 +284,7 @@
                   {{ cleanCard.term }}
                 </h1>
                 <p class="text-xs text-outline mt-3">
-                  Nhấp vào thẻ hoặc bấm phím Space để xem đáp án
+                  <span class="sr-only">Nhấp vào thẻ hoặc bấm phím Space để xem đáp án</span>
                 </p>
               </template>
 
@@ -320,7 +335,7 @@
                     "
                   >
                     <span
-                      class="w-6 h-6 rounded-lg font-bold flex items-center justify-center shrink-0 text-xs"
+                      class="w-6 h-6 rounded-xl font-bold flex items-center justify-center shrink-0 text-xs"
                       :class="opt.key === cleanCard.mcq_correct_key ? 'bg-secondary text-white' : 'bg-surface-container-high'"
                     >
                       {{ opt.key }}
@@ -379,7 +394,7 @@
             </div>
 
             <div class="pt-3 border-t text-center text-[11px] text-outline border-surface-container-high/40">
-              Chọn mức độ ghi nhớ bên dưới hoặc vuốt thẻ để xếp lịch ôn tập
+              <span class="sr-only">Chọn mức độ ghi nhớ bên dưới hoặc vuốt thẻ để xếp lịch ôn tập</span>
             </div>
           </div>
         </div>
@@ -391,7 +406,7 @@
       <div v-if="!isFlipped" class="w-full">
         <button
           @click="toggleFlip"
-          class="w-full py-4 rounded-2xl bg-primary text-on-primary font-bold text-sm sm:text-base shadow-[0_4px_0_0_#1a0f91] active:translate-y-[2px] active:shadow-none hover:bg-primary-container transition-all flex items-center justify-center gap-2"
+          class="w-full py-4 rounded-xl bg-primary text-on-primary font-bold text-sm sm:text-base shadow-[0_4px_0_0_#1a0f91] active:translate-y-[2px] active:shadow-none hover:bg-primary-container transition-all flex items-center justify-center gap-2"
         >
           <span class="material-symbols-outlined text-xl">flip</span>
           <span>Xem đáp án / Lật thẻ</span>
@@ -403,7 +418,7 @@
         <div class="grid grid-cols-4 gap-2 sm:gap-3">
           <button
             :disabled="isSubmitting" @click="submitRating(1)"
-            class="flex flex-col items-center justify-between p-2.5 sm:p-3 rounded-2xl bg-red-50 hover:bg-red-100/90 text-red-700 border-2 border-red-500 shadow-[0_3px_0_0_#dc2626] active:translate-y-[2px] active:shadow-none transition-all"
+            class="flex flex-col items-center justify-between p-2.5 sm:p-3 rounded-xl bg-red-50 hover:bg-red-100/90 text-red-700 border-2 border-red-500 shadow-[0_3px_0_0_#dc2626] active:translate-y-[2px] active:shadow-none transition-all"
           >
             <div class="flex items-center justify-between w-full text-xs font-bold">
               <span>Quên</span>
@@ -415,7 +430,7 @@
 
           <button
             :disabled="isSubmitting" @click="submitRating(2)"
-            class="flex flex-col items-center justify-between p-2.5 sm:p-3 rounded-2xl bg-amber-50 hover:bg-amber-100/90 text-amber-800 border-2 border-amber-500 shadow-[0_3px_0_0_#d97706] active:translate-y-[2px] active:shadow-none transition-all"
+            class="flex flex-col items-center justify-between p-2.5 sm:p-3 rounded-xl bg-amber-50 hover:bg-amber-100/90 text-amber-800 border-2 border-amber-500 shadow-[0_3px_0_0_#d97706] active:translate-y-[2px] active:shadow-none transition-all"
           >
             <div class="flex items-center justify-between w-full text-xs font-bold">
               <span>Khó</span>
@@ -427,7 +442,7 @@
 
           <button
             :disabled="isSubmitting" @click="submitRating(3)"
-            class="flex flex-col items-center justify-between p-2.5 sm:p-3 rounded-2xl bg-blue-50 hover:bg-blue-100/90 text-blue-700 border-2 border-blue-600 shadow-[0_3px_0_0_#2563eb] active:translate-y-[2px] active:shadow-none transition-all"
+            class="flex flex-col items-center justify-between p-2.5 sm:p-3 rounded-xl bg-blue-50 hover:bg-blue-100/90 text-blue-700 border-2 border-blue-600 shadow-[0_3px_0_0_#2563eb] active:translate-y-[2px] active:shadow-none transition-all"
           >
             <div class="flex items-center justify-between w-full text-xs font-bold">
               <span>Tốt</span>
@@ -439,7 +454,7 @@
 
           <button
             :disabled="isSubmitting" @click="submitRating(4)"
-            class="flex flex-col items-center justify-between p-2.5 sm:p-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100/90 text-emerald-800 border-2 border-emerald-500 shadow-[0_3px_0_0_#059669] active:translate-y-[2px] active:shadow-none transition-all"
+            class="flex flex-col items-center justify-between p-2.5 sm:p-3 rounded-xl bg-emerald-50 hover:bg-emerald-100/90 text-emerald-800 border-2 border-emerald-500 shadow-[0_3px_0_0_#059669] active:translate-y-[2px] active:shadow-none transition-all"
           >
             <div class="flex items-center justify-between w-full text-xs font-bold">
               <span>Dễ</span>

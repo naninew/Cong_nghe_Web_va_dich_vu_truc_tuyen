@@ -17,6 +17,7 @@ from ...schemas.study import (
 )
 from ...services.study_service import StudyService
 from ...core.deps import get_current_user
+from ...core.cache import cache_store
 
 router = APIRouter(prefix="/study", tags=["study"])
 
@@ -49,13 +50,15 @@ async def answer_card(
     Calculates intervals, updates SRS states, logs revlog, and awards XP.
     """
     try:
-        return await StudyService.submit_card_answer(
+        res = await StudyService.submit_card_answer(
             db=db,
             user=user,
             card_id=req.card_id,
             rating_val=req.rating,
             time_taken_ms=req.time_taken_ms,
         )
+        await cache_store.delete(f"memora:stats_overview:{user.id}")
+        return res
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 

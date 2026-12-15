@@ -4,7 +4,7 @@
     class="fixed inset-0 bg-on-surface/40 backdrop-blur-sm z-50 flex items-center justify-center p-4"
     @click.self="close"
   >
-    <div class="bg-surface-container-lowest rounded-2xl p-6 max-w-lg w-full border border-outline-variant/30 shadow-2xl flex flex-col gap-5">
+    <div class="bg-surface-container-lowest rounded-xl p-6 max-w-lg w-full border border-outline-variant/30 shadow-2xl flex flex-col gap-5">
       <div class="flex items-start justify-between gap-3">
         <div class="flex items-center gap-3">
           <span class="material-symbols-outlined text-primary text-2xl">school</span>
@@ -21,7 +21,7 @@
       <div class="flex flex-col gap-3">
         <button
           @click="select('srs')"
-          class="flex items-start gap-3 p-4 rounded-2xl border-2 transition-all text-left"
+          class="flex items-start gap-3 p-4 rounded-xl border-2 transition-all text-left"
           :class="pendingMode === 'srs' ? 'bg-primary-fixed/20 border-primary' : 'bg-surface-container-low border-outline-variant/20 hover:border-primary/50'"
         >
           <span class="material-symbols-outlined text-2xl text-on-surface-variant mt-0.5">format_list_numbered</span>
@@ -35,7 +35,7 @@
 
         <button
           @click="select('knowledge')"
-          class="flex items-start gap-3 p-4 rounded-2xl border-2 transition-all text-left"
+          class="flex items-start gap-3 p-4 rounded-xl border-2 transition-all text-left"
           :class="pendingMode === 'knowledge' ? 'bg-primary-fixed/20 border-primary' : 'bg-surface-container-low border-outline-variant/20 hover:border-primary/50'"
         >
           <span class="material-symbols-outlined text-2xl text-primary mt-0.5">hub</span>
@@ -53,7 +53,7 @@
 
       <div
         v-if="pendingMode === 'knowledge' && hasImages"
-        class="flex items-start gap-3 p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900"
+        class="flex items-start gap-3 p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900"
       >
         <span class="material-symbols-outlined text-xl shrink-0">warning</span>
         <div class="text-xs leading-relaxed">

@@ -765,3 +765,54 @@ async def test_each_deck_owns_its_own_edges(session):
     child_eligibility = await KnowledgeNetworkService.get_eligibility(session, user.id, child.id)
     assert child_eligibility["is_ready"] is True
     assert child_eligibility["has_network"] is True
+
+
+@pytest.mark.asyncio
+async def test_compute_clusters_splits_superclusters_and_picks_hub_representative(session):
+    """Dense components > 18 cards are split into compact chunks named after their central hub."""
+    from collections import Counter
+
+    card_ids = list(range(1, 31))
+    # Star-like dense edges around node 1 and node 2 plus clique links
+    edges = []
+    for a in range(1, 30):
+        edges.append((1, a + 1, 0.85))
+    for b in range(2, 16):
+        edges.append((b, b + 1, 0.80))
+
+    clusters = KnowledgeNetworkService.compute_clusters(card_ids, edges)
+    counts = Counter(clusters.values())
+    assert max(counts.values()) <= 18
+    assert len(counts) >= 2
+
+    user = await _make_user(session)
+    deck = await _make_deck(session, user)
+    notetype = await _make_notetype(session, user)
+
+    hub = await _make_card(session, user, deck, notetype, "central_grammar_hub")
+    n1 = await _make_card(session, user, deck, notetype, "related_one")
+    n2 = await _make_card(session, user, deck, notetype, "related_two")
+    tiny_leaf = await _make_card(session, user, deck, notetype, "x")
+
+    await VectorStore(session).upsert_cards(
+        user.id,
+        deck.id,
+        [
+            {"card_id": c.id, "note_id": c.note_id, "content_hash": f"h{c.id}", "vector": _unit_vector([1.0, 0.0, 0.0])}
+            for c in (hub, n1, n2, tiny_leaf)
+        ],
+        "test-model",
+    )
+    session.add_all(
+        [
+            KnowledgeEdge(user_id=user.id, deck_id=deck.id, source_card_id=hub.id, target_card_id=n1.id, similarity=0.92),
+            KnowledgeEdge(user_id=user.id, deck_id=deck.id, source_card_id=hub.id, target_card_id=n2.id, similarity=0.91),
+            KnowledgeEdge(user_id=user.id, deck_id=deck.id, source_card_id=hub.id, target_card_id=tiny_leaf.id, similarity=0.90),
+            KnowledgeEdge(user_id=user.id, deck_id=deck.id, source_card_id=n1.id, target_card_id=n2.id, similarity=0.80),
+        ]
+    )
+    await session.commit()
+    await _mark_built(session, user, deck, card_count=4, edge_count=4)
+
+    analysis = await KnowledgeNetworkService.get_analysis(session, user.id, deck.id)
+    assert analysis["clusters"][0]["representative"] == "central_grammar_hub"

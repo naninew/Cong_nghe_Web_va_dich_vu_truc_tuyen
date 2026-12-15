@@ -2,22 +2,20 @@
   <div class="w-full max-w-7xl mx-auto px-4 sm:px-8 py-8 flex flex-col gap-8 pb-24 lg:pb-8">
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
       <div>
-        <h1 class="text-2xl font-extrabold text-on-surface tracking-tight">Thống kê học tập & Hiệu suất ghi nhớ</h1>
-        <p class="text-xs text-on-surface-variant">Theo dõi tỷ lệ ghi nhớ, xu hướng ôn tập 14 ngày gần nhất và báo cáo chi tiết từng bộ thẻ.</p>
+        <h1 class="text-2xl font-extrabold text-on-surface tracking-tight">Tiến độ học tập</h1>
       </div>
 
       <div class="flex items-center gap-2">
-        <label class="text-xs font-bold text-outline">Xem theo bộ thẻ:</label>
-        <select
-          v-model="selectedDeckId"
-          @change="onDeckSelect"
-          class="px-3 py-2 rounded-xl bg-surface-container-lowest border border-outline-variant/30 text-xs font-bold text-on-surface outline-none shadow-sm cursor-pointer max-w-xs"
-        >
-          <option :value="null">-- Chọn bộ thẻ để xem chi tiết --</option>
-          <option v-for="d in flatDecks" :key="d.id" :value="d.id">
-            {{ d.fullName }} ({{ d.total_cards.toLocaleString() }} thẻ)
-          </option>
-        </select>
+        <label class="text-xs font-bold text-outline shrink-0">Xem theo bộ thẻ:</label>
+        <div class="w-64 sm:w-72">
+          <AppSelect
+            v-model="selectedDeckId"
+            :options="deckSelectOptions"
+            placeholder="Chọn bộ thẻ để xem chi tiết..."
+            aria-label="Chọn bộ thẻ để xem chi tiết"
+            @change="onDeckSelect"
+          />
+        </div>
       </div>
     </div>
 
@@ -32,7 +30,7 @@
       <button
         @click="loadAnalyticsData"
         type="button"
-        class="px-3 py-1 rounded-lg bg-error text-white text-[11px] font-bold hover:opacity-90 transition-opacity shrink-0"
+        class="px-3 py-1 rounded-xl bg-error text-white text-[11px] font-bold hover:opacity-90 transition-opacity shrink-0"
       >
         Thử lại
       </button>
@@ -40,7 +38,7 @@
 
     <!-- Analytics Bento Grid -->
     <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-      <div class="bg-surface-container-lowest rounded-2xl p-6 border border-outline-variant/20 shadow-sm flex flex-col justify-between">
+      <div class="bg-surface-container-lowest rounded-xl p-6 border border-outline-variant/20 shadow-sm flex flex-col justify-between">
         <span class="text-xs font-bold uppercase text-outline">Tỷ lệ nhớ thực tế</span>
         <div class="my-4">
           <span class="text-4xl font-extrabold text-secondary">
@@ -56,7 +54,7 @@
         </div>
       </div>
 
-      <div class="bg-surface-container-lowest rounded-2xl p-6 border border-outline-variant/20 shadow-sm flex flex-col justify-between">
+      <div class="bg-surface-container-lowest rounded-xl p-6 border border-outline-variant/20 shadow-sm flex flex-col justify-between">
         <span class="text-xs font-bold uppercase text-outline">Tổng thẻ trong hệ thống</span>
         <div class="my-4">
           <span class="text-4xl font-extrabold text-on-surface">{{ (stats?.total_cards ?? 0).toLocaleString() }}</span>
@@ -70,7 +68,7 @@
         </div>
       </div>
 
-      <div class="bg-surface-container-lowest rounded-2xl p-6 border border-outline-variant/20 shadow-sm flex flex-col justify-between">
+      <div class="bg-surface-container-lowest rounded-xl p-6 border border-outline-variant/20 shadow-sm flex flex-col justify-between">
         <span class="text-xs font-bold uppercase text-outline">Chuỗi ngày học liên tục</span>
         <div class="my-4">
           <span class="text-4xl font-extrabold text-amber-700">{{ stats?.user.streak_days ?? 0 }} ngày</span>
@@ -89,7 +87,7 @@
     </div>
 
     <!-- 14-Day Activity Chart -->
-    <div v-if="activity14d.length" class="bg-surface-container-lowest rounded-2xl p-6 border border-outline-variant/20 shadow-sm flex flex-col gap-4">
+    <div v-if="activity14d.length" class="bg-surface-container-lowest rounded-xl p-6 border border-outline-variant/20 shadow-sm flex flex-col gap-4">
       <div class="flex items-center justify-between pb-3 border-b border-surface-container-high/40">
         <div class="flex items-center gap-2 text-on-surface font-extrabold text-base">
           <span class="material-symbols-outlined text-primary">bar_chart</span>
@@ -127,7 +125,7 @@
     </div>
 
     <!-- Quick Links to Deck Stats -->
-    <div class="bg-surface-container-lowest rounded-2xl p-6 border border-outline-variant/20 shadow-sm flex flex-col gap-4">
+    <div class="bg-surface-container-lowest rounded-xl p-6 border border-outline-variant/20 shadow-sm flex flex-col gap-4">
       <div class="flex items-center justify-between pb-3 border-b border-surface-container-high/40">
         <div class="flex items-center gap-2 text-on-surface font-extrabold text-base">
           <span class="material-symbols-outlined text-primary">donut_large</span>
@@ -142,7 +140,7 @@
         v-if="!deckStore.isLoading && flatDecks.length === 0"
         class="py-8 text-center flex flex-col items-center gap-3"
       >
-        <div class="w-12 h-12 rounded-2xl bg-primary-fixed/40 text-primary flex items-center justify-center">
+        <div class="w-12 h-12 rounded-xl bg-primary-fixed/40 text-primary flex items-center justify-center">
           <span class="material-symbols-outlined text-2xl">library_add</span>
         </div>
         <div class="flex flex-col gap-1">
@@ -166,8 +164,11 @@
           class="p-4 rounded-xl bg-surface-container-low/40 border border-outline-variant/20 hover:border-primary/40 transition-all flex flex-col justify-between gap-3"
         >
           <div>
+            <p v-if="d.parentLabel" class="text-[11px] font-semibold text-primary/80 truncate">
+              {{ d.parentLabel }}
+            </p>
             <h4 class="font-bold text-sm text-on-surface truncate" :title="d.fullName">
-              {{ d.name }}
+              {{ d.displayName }}
             </h4>
             <span class="text-[11px] text-outline font-semibold">
               {{ d.total_cards.toLocaleString() }} thẻ · {{ d.counts.due }} đến hạn · {{ d.counts.new }} mới hôm nay
@@ -192,6 +193,8 @@ import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useDeckStore } from '../stores/deck';
 import api from '../api/client';
+import AppSelect from '../components/common/AppSelect.vue';
+import { buildDeckSelectOptions } from '../utils/deckOptions';
 import type { StatsOverview, DeckTree, DailyActivityPoint } from '../types';
 
 const router = useRouter();
@@ -199,6 +202,8 @@ const deckStore = useDeckStore();
 const stats = ref<StatsOverview | null>(null);
 const selectedDeckId = ref<number | null>(null);
 const loadError = ref<string | null>(null);
+
+const deckSelectOptions = computed(() => buildDeckSelectOptions(deckStore.decks));
 
 const activity14d = computed<DailyActivityPoint[]>(() => stats.value?.daily_activity_14d || []);
 const maxDailyReviews = computed(() => Math.max(1, ...activity14d.value.map((d) => d.total)));
@@ -238,12 +243,25 @@ const retentionStatus = computed(() => {
 });
 
 const flatDecks = computed(() => {
-  const result: Array<{ id: number; name: string; fullName: string; total_cards: number; counts: any }> = [];
+  const result: Array<{
+    id: number;
+    name: string;
+    displayName: string;
+    parentLabel: string;
+    fullName: string;
+    total_cards: number;
+    counts: any;
+  }> = [];
   function traverse(node: DeckTree, prefix = '') {
     const fullName = prefix ? `${prefix}::${node.name}` : node.name;
+    const parentLabel = prefix ? prefix.replace(/::/g, ' › ') : '';
+    const jlptMatch = parentLabel.match(/^JLPT (N[1-5])$/);
+    const displayName = jlptMatch ? `${node.name} ${jlptMatch[1]}` : node.name;
     result.push({
       id: node.id,
       name: node.name,
+      displayName,
+      parentLabel,
       fullName,
       total_cards: node.total_cards,
       counts: node.counts,

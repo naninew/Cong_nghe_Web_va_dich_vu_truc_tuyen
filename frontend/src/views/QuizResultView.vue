@@ -2,7 +2,7 @@
   <div class="w-full max-w-2xl mx-auto px-4 py-12 flex flex-col items-center justify-center min-h-[calc(100vh-80px)] pb-24 lg:pb-8">
     <div
       v-if="isLoading"
-      class="w-full bg-surface-container-lowest rounded-2xl p-10 border border-outline-variant/30 shadow-md text-center flex flex-col items-center gap-3"
+      class="w-full bg-surface-container-lowest rounded-xl p-10 border border-outline-variant/30 shadow-md text-center flex flex-col items-center gap-3"
     >
       <span class="material-symbols-outlined text-4xl text-primary animate-spin">progress_activity</span>
       <p class="text-sm font-semibold text-on-surface-variant">Đang tải kết quả ván chơi...</p>
@@ -10,7 +10,7 @@
 
     <div
       v-else-if="loadError || !gameStore.finalResult"
-      class="w-full bg-surface-container-lowest rounded-2xl p-8 border border-outline-variant/30 shadow-md text-center flex flex-col items-center gap-4"
+      class="w-full bg-surface-container-lowest rounded-xl p-8 border border-outline-variant/30 shadow-md text-center flex flex-col items-center gap-4"
     >
       <div class="w-16 h-16 rounded-full bg-red-50 text-error flex items-center justify-center">
         <span class="material-symbols-outlined text-3xl">error_outline</span>
@@ -30,7 +30,7 @@
       </button>
     </div>
 
-    <div v-else class="w-full bg-surface-container-lowest rounded-2xl p-6 sm:p-10 border border-outline-variant/30 shadow-md text-center flex flex-col items-center gap-6">
+    <div v-else class="w-full bg-surface-container-lowest rounded-xl p-6 sm:p-10 border border-outline-variant/30 shadow-md text-center flex flex-col items-center gap-6">
       <div class="w-20 h-20 rounded-full bg-secondary-fixed/40 text-secondary flex items-center justify-center shadow-md animate-bounce">
         <span class="material-symbols-outlined text-4xl">emoji_events</span>
       </div>

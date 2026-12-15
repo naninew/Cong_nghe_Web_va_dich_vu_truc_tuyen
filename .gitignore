@@ -229,3 +229,8 @@ backups/
 
 # Local embedding models (BGE-M3 snapshot, several hundred MB)
 backend/models/
+
+# Local presentation notes & slides (ignored from git)
+Documentation/PresentationGuide.md
+Documentation/presentation.html
+.worktrees/

@@ -13,8 +13,10 @@ It also exposes the analysis used by the UI: knowledge clusters, isolated
 (fragmented) knowledge and highly connected cards the user has not mastered.
 """
 
+import re
 import uuid
 from datetime import datetime
+from difflib import SequenceMatcher
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from sqlalchemy import String, delete, func, select
@@ -22,6 +24,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from ...core.config import settings
+from ...core.cache import cache_store
+
+_KN_JOB_PREFIX = "memora:kn_job:"
+_KN_JOB_TTL = 3600
 from ...models.card import Card, Note
 from ...models.deck import Deck
 from ...models.knowledge import CardEmbedding, KnowledgeEdge, KnowledgeNetwork
@@ -70,6 +76,59 @@ def _short_label(text: str, limit: int = 48) -> str:
     return clean[: limit - 1].rstrip() + "…"
 
 
+_KANJI_RE = re.compile(r"[\u4e00-\u9fff]")
+_PUNCT_STRIP_RE = re.compile(r"[〜~…・\.\s\(\)（）\[\]「」『』/／,、。?!？！\-_=+=>]+")
+
+
+def _normalize_target_term(card: Card) -> str:
+    """Extract clean target expression/Kanji (before any '=>' translation) for lexical comparison."""
+    note = card.note
+    if not note or not note.fields:
+        return ""
+    fields = note.fields or []
+    notetype = note.notetype
+    field_names = (
+        [f.name for f in sorted(notetype.fields, key=lambda x: x.ord)]
+        if notetype and notetype.fields
+        else []
+    )
+    field_map: Dict[str, str] = {}
+    for idx, name in enumerate(field_names):
+        field_map[name.lower()] = fields[idx] if idx < len(fields) else ""
+
+    raw_term = ""
+    for key in ("expression", "kanji", "grammartitle", "front", "word", "vocabulary", "term", "từ", "question"):
+        if field_map.get(key):
+            raw_term = field_map[key]
+            break
+    if not raw_term:
+        raw_term = fields[0]
+
+    cleaned = clean_text(raw_term)
+    if "=>" in cleaned:
+        cleaned = cleaned.split("=>", 1)[0].strip()
+    return _PUNCT_STRIP_RE.sub("", cleaned).lower()
+
+
+def _lexical_term_similarity(term_a: str, term_b: str) -> float:
+    """
+    Score character/Kanji similarity in [0.0, 1.0] so cards sharing Kanji or
+    morphological stems rank higher and get learned together.
+    """
+    if not term_a or not term_b:
+        return 0.0
+    if term_a == term_b:
+        return 1.0
+
+    seq_ratio = SequenceMatcher(None, term_a, term_b).ratio()
+    kanji_a = set(_KANJI_RE.findall(term_a))
+    kanji_b = set(_KANJI_RE.findall(term_b))
+    if kanji_a and kanji_b:
+        kanji_jaccard = len(kanji_a & kanji_b) / len(kanji_a | kanji_b)
+        return min(1.0, 0.55 * kanji_jaccard + 0.45 * seq_ratio)
+    return min(1.0, seq_ratio)
+
+
 class KnowledgeNetworkService:
     """
     All knowledge-network operations for a single deck.
@@ -82,6 +141,19 @@ class KnowledgeNetworkService:
     @staticmethod
     def get_job_status(job_id: str) -> Optional[Dict[str, Any]]:
         return build_jobs.get(job_id)
+
+    @staticmethod
+    async def get_job_status_async(job_id: str) -> Optional[Dict[str, Any]]:
+        job = build_jobs.get(job_id)
+        if job is not None:
+            return job
+        return await cache_store.get_json(f"{_KN_JOB_PREFIX}{job_id}")
+
+    @staticmethod
+    async def _sync_job(job_id: str) -> None:
+        job = build_jobs.get(job_id)
+        if job is not None:
+            await cache_store.set_json(f"{_KN_JOB_PREFIX}{job_id}", job, ttl_seconds=_KN_JOB_TTL)
 
     @staticmethod
     async def start_build_job(db: AsyncSession, user_id: str, deck_id: int) -> str:
@@ -104,6 +176,7 @@ class KnowledgeNetworkService:
             "error_message": None,
             "created_at": datetime.utcnow().isoformat(),
         }
+        await KnowledgeNetworkService._sync_job(job_id)
         return job_id
 
     @staticmethod
@@ -125,6 +198,7 @@ class KnowledgeNetworkService:
             job = build_jobs.get(job_id)
             if job:
                 job.update({"status": "failed", "error_message": str(exc), "stage": "Lỗi không xác định"})
+                await KnowledgeNetworkService._sync_job(job_id)
 
     @staticmethod
     async def build_deck_network(db: AsyncSession, user_id: str, deck_id: int, job_id: str) -> None:
@@ -136,6 +210,7 @@ class KnowledgeNetworkService:
         job = build_jobs.setdefault(job_id, {"job_id": job_id, "status": "pending"})
         try:
             job.update({"status": "processing", "progress_percent": 2, "stage": "Đang thu thập thẻ..."})
+            await KnowledgeNetworkService._sync_job(job_id)
 
             deck_ids = await DeckService.get_deck_and_child_ids(db, user_id, deck_id)
 
@@ -152,10 +227,12 @@ class KnowledgeNetworkService:
             job["total_cards"] = total
             if total == 0:
                 job.update({"status": "completed", "progress_percent": 100, "stage": "Bộ thẻ rỗng"})
+                await KnowledgeNetworkService._sync_job(job_id)
                 return
 
             # --- 1. Extract text -----------------------------------------
             job.update({"progress_percent": 5, "stage": "Đang trích xuất nội dung thẻ..."})
+            await KnowledgeNetworkService._sync_job(job_id)
             texts: List[str] = []
             card_ids: List[int] = []
             note_ids: List[int] = []
@@ -173,7 +250,8 @@ class KnowledgeNetworkService:
                 card_deck_ids.append(card.deck_id)
 
             # --- 2. Embed -------------------------------------------------
-            job.update({"progress_percent": 15, "stage": "Đang sinh vector ngữ nghĩa (BGE-M3)..."})
+            job.update({"progress_percent": 15, "stage": "Đang phân tích nội dung thẻ..."})
+            await KnowledgeNetworkService._sync_job(job_id)
             embedder = EmbeddingService.instance()
             vectors = await embedder.encode_texts(texts)
             job["embedded_cards"] = int(vectors.shape[0]) if vectors.size else 0
@@ -190,97 +268,169 @@ class KnowledgeNetworkService:
                 for i in range(len(card_ids))
             ]
             written = await store.upsert_cards(user_id, deck_id, items, embedder.model_name)
-            job.update({"progress_percent": 55, "stage": f"Đã lưu {written} vector"})
+            job.update({"progress_percent": 55, "stage": "Đang kết nối các thẻ liên quan..."})
+            await KnowledgeNetworkService._sync_job(job_id)
 
-            # --- 3. Build edges ------------------------------------------
-            job.update({"progress_percent": 60, "stage": "Đang tìm các thẻ liên quan (KNN)..."})
-            await db.execute(
-                delete(KnowledgeEdge).where(
-                    KnowledgeEdge.user_id == user_id,
-                    KnowledgeEdge.deck_id == deck_id,
-                )
+            # --- 3. Build hybrid weighted edges --------------------------
+            job.update({"progress_percent": 60, "stage": "Đang tính liên kết ngữ nghĩa & mặt chữ..."})
+            await KnowledgeNetworkService._sync_job(job_id)
+
+            term_by_id: Dict[int, str] = {c.id: _normalize_target_term(c) for c in cards}
+            edges, cluster_count = await KnowledgeNetworkService._compute_hybrid_edges_and_persist(
+                db=db,
+                store=store,
+                user_id=user_id,
+                deck_id=deck_id,
+                deck_ids=deck_ids,
+                card_ids=card_ids,
+                term_by_id=term_by_id,
+                model_name=embedder.model_name,
+                job_id=job_id,
             )
-            await db.commit()
+            job["edges_created"] = len(edges)
+            job.update({"progress_percent": 96, "stage": f"Đã tạo {len(edges)} liên kết ({cluster_count} cụm)"})
+            await KnowledgeNetworkService._sync_job(job_id)
 
-            edges: List[Tuple[int, int, float]] = []
-            seen_pairs: Set[Tuple[int, int]] = set()
-            threshold = settings.KN_SIMILARITY_THRESHOLD
-            top_k = settings.KN_TOP_K
+            job.update({"status": "completed", "progress_percent": 100, "stage": "Hoàn tất"})
+            await KnowledgeNetworkService._sync_job(job_id)
+        except EmbeddingUnavailableError as exc:
+            job.update({"status": "failed", "error_message": str(exc), "stage": "Lỗi mô hình embedding"})
+            await KnowledgeNetworkService._sync_job(job_id)
+        except Exception as exc:  # pragma: no cover - defensive
+            job.update({"status": "failed", "error_message": str(exc), "stage": "Lỗi không xác định"})
+            await KnowledgeNetworkService._sync_job(job_id)
 
-            # The comparison scope of THIS network: the deck and its
-            # subdecks. A parent deck therefore discovers the relations that
-            # cross its subdecks, which a child network cannot show.
-            for index, source_id in enumerate(card_ids):
-                neighbours = await store.knn(
-                    user_id,
-                    deck_ids,
-                    source_id,
-                    k=top_k,
-                    threshold=threshold,
-                )
-                for target_id, sim in neighbours:
-                    if target_id == source_id:
-                        continue
-                    key = (min(source_id, target_id), max(source_id, target_id))
-                    if key in seen_pairs:
-                        continue
-                    seen_pairs.add(key)
-                    edges.append((source_id, target_id, float(sim)))
+    @staticmethod
+    async def _compute_hybrid_edges_and_persist(
+        db: AsyncSession,
+        store: VectorStore,
+        user_id: str,
+        deck_id: int,
+        deck_ids: List[int],
+        card_ids: List[int],
+        term_by_id: Dict[int, str],
+        model_name: str,
+        job_id: Optional[str] = None,
+    ) -> Tuple[List[Tuple[int, int, float]], int]:
+        """Compute hybrid weighted edges from stored embeddings and persist KnowledgeEdge + marker."""
+        await db.execute(
+            delete(KnowledgeEdge).where(
+                KnowledgeEdge.user_id == user_id,
+                KnowledgeEdge.deck_id == deck_id,
+            )
+        )
+        await db.commit()
 
+        edges: List[Tuple[int, int, float]] = []
+        seen_pairs: Set[Tuple[int, int]] = set()
+        threshold = settings.KN_SIMILARITY_THRESHOLD
+        top_k = settings.KN_TOP_K
+        w_sem = settings.KN_SEMANTIC_WEIGHT
+        w_lex = settings.KN_LEXICAL_WEIGHT
+        candidate_floor = max(0.54, threshold - 0.10)
+        total = len(card_ids)
+        job = build_jobs.get(job_id) if job_id else None
+
+        for index, source_id in enumerate(card_ids):
+            neighbours = await store.knn(
+                user_id,
+                deck_ids,
+                source_id,
+                k=top_k * 2,
+                threshold=candidate_floor,
+            )
+            src_term = term_by_id.get(source_id, "")
+            scored: List[Tuple[int, float]] = []
+            for target_id, sem_sim in neighbours:
+                if target_id == source_id:
+                    continue
+                lex_sim = _lexical_term_similarity(src_term, term_by_id.get(target_id, ""))
+                hybrid = min(1.0, round(w_sem * float(sem_sim) + w_lex * lex_sim, 4))
+                if hybrid >= threshold:
+                    scored.append((target_id, hybrid))
+
+            scored.sort(key=lambda x: x[1], reverse=True)
+            for target_id, sim in scored[:top_k]:
+                key = (min(source_id, target_id), max(source_id, target_id))
+                if key in seen_pairs:
+                    continue
+                seen_pairs.add(key)
+                edges.append((source_id, target_id, float(sim)))
+
+            if job is not None:
                 job["processed_cards"] = index + 1
                 if total > 0 and (index + 1) % 10 == 0:
                     job["progress_percent"] = 60 + int((index + 1) / total * 30)
+                    await KnowledgeNetworkService._sync_job(job_id)
 
-            db.add_all(
-                [
-                    KnowledgeEdge(
-                        user_id=user_id,
-                        deck_id=deck_id,
-                        source_card_id=src,
-                        target_card_id=dst,
-                        similarity=sim,
-                    )
-                    for src, dst, sim in edges
-                ]
+        db.add_all(
+            [
+                KnowledgeEdge(
+                    user_id=user_id,
+                    deck_id=deck_id,
+                    source_card_id=src,
+                    target_card_id=dst,
+                    similarity=sim,
+                )
+                for src, dst, sim in edges
+            ]
+        )
+        existing_network = (
+            await db.execute(
+                select(KnowledgeNetwork).where(
+                    KnowledgeNetwork.user_id == user_id,
+                    KnowledgeNetwork.deck_id == deck_id,
+                )
             )
-            # The marker of the network itself: it exists as soon as it has
-            # been built, even when it holds no edge at all.
-            existing_network = (
-                await db.execute(
-                    select(KnowledgeNetwork).where(
-                        KnowledgeNetwork.user_id == user_id,
-                        KnowledgeNetwork.deck_id == deck_id,
-                    )
+        ).scalars().first()
+        if existing_network is None:
+            db.add(
+                KnowledgeNetwork(
+                    user_id=user_id,
+                    deck_id=deck_id,
+                    model=model_name,
+                    card_count=len(card_ids),
+                    edge_count=len(edges),
                 )
-            ).scalars().first()
-            if existing_network is None:
-                db.add(
-                    KnowledgeNetwork(
-                        user_id=user_id,
-                        deck_id=deck_id,
-                        model=embedder.model_name,
-                        card_count=len(card_ids),
-                        edge_count=len(edges),
-                    )
-                )
-            else:
-                existing_network.model = embedder.model_name
-                existing_network.card_count = len(card_ids)
-                existing_network.edge_count = len(edges)
-                existing_network.built_at = datetime.utcnow()
-            await db.commit()
-            job["edges_created"] = len(edges)
-            job.update({"progress_percent": 92, "stage": f"Đã tạo {len(edges)} liên kết"})
+            )
+        else:
+            existing_network.model = model_name
+            existing_network.card_count = len(card_ids)
+            existing_network.edge_count = len(edges)
+            existing_network.built_at = datetime.utcnow()
+        await db.commit()
 
-            # --- 4. Cluster ------------------------------------------------
-            job.update({"progress_percent": 96, "stage": "Đang phân cụm kiến thức..."})
-            await KnowledgeNetworkService._persist_clusters(db, user_id, deck_id, card_ids, edges)
+        clusters = KnowledgeNetworkService.compute_clusters(card_ids, edges)
+        cluster_count = len(set(clusters.values())) if clusters else 0
+        build_jobs.setdefault("__last_cluster_count__", {})[f"{user_id}:{deck_id}"] = cluster_count
+        return edges, cluster_count
 
-            job.update({"status": "completed", "progress_percent": 100, "stage": "Hoàn tất"})
-        except EmbeddingUnavailableError as exc:
-            job.update({"status": "failed", "error_message": str(exc), "stage": "Lỗi mô hình embedding"})
-        except Exception as exc:  # pragma: no cover - defensive
-            job.update({"status": "failed", "error_message": str(exc), "stage": "Lỗi không xác định"})
+    @staticmethod
+    async def rebuild_edges_for_deck(db: AsyncSession, user_id: str, deck_id: int) -> Tuple[int, int]:
+        """Recompute hybrid weighted edges immediately using already-stored embeddings."""
+        deck_ids = await DeckService.get_deck_and_child_ids(db, user_id, deck_id)
+        cards = (
+            await db.execute(
+                select(Card)
+                .options(selectinload(Card.note).selectinload(Note.notetype).selectinload(Notetype.fields))
+                .where(Card.user_id == user_id, Card.deck_id.in_(deck_ids))
+                .order_by(Card.id)
+            )
+        ).scalars().all()
+        card_ids = [c.id for c in cards]
+        term_by_id = {c.id: _normalize_target_term(c) for c in cards}
+        store = VectorStore(db)
+        edges, cluster_count = await KnowledgeNetworkService._compute_hybrid_edges_and_persist(
+            db=db,
+            store=store,
+            user_id=user_id,
+            deck_id=deck_id,
+            deck_ids=deck_ids,
+            card_ids=card_ids,
+            term_by_id=term_by_id,
+            model_name=settings.EMBEDDING_MODEL_NAME,
+        )
+        return len(edges), cluster_count
 
     @staticmethod
     async def _card_text(card: Card) -> str:
@@ -331,22 +481,8 @@ class KnowledgeNetworkService:
         elif not meaning and len(fields) > 1:
             meaning = fields[1]
 
-        examples: List[str] = []
-        example_raw = pick("example", "examples", "sentence", "sentences", "ví dụ", "vidu")
-        if not example_raw and len(fields) > 3:
-            for f in fields[3:]:
-                if "•" in f or "<b>" in f or len(f) > 80:
-                    example_raw = f
-                    break
-        if example_raw:
-            import re as _re
-
-            for part in _re.split(r"(?:•|\n\n|<br\s*/?>\s*<br\s*/?>)", example_raw):
-                cleaned = clean_text(part)
-                if cleaned and len(cleaned) > 2:
-                    examples.append(cleaned)
-
-        return EmbeddingService.build_card_text(term, meaning, examples)
+        # Embed core concept (term + meaning) without noisy long example sentences
+        return EmbeddingService.build_card_text(term, meaning)
 
     @staticmethod
     async def _persist_clusters(
@@ -419,10 +555,62 @@ class KnowledgeNetworkService:
             if changed == 0:
                 break
 
-        # Cap giant super-clusters (> 35 nodes) by splitting weakest bridges or keep clean re-indexing
-        unique_lbls = sorted(set(labels.values()))
-        remap = {lbl: idx for idx, lbl in enumerate(unique_lbls)}
-        return {cid: remap[labels[cid]] for cid in card_ids}
+        # Split giant super-clusters (> max_cluster_size) using similarity-seeded
+        # greedy expansion so each topic cluster stays focused and readable.
+        max_cluster_size = 18
+        grouped: Dict[int, List[int]] = {}
+        for cid in ordered:
+            grouped.setdefault(labels[cid], []).append(cid)
+
+        final_groups: List[List[int]] = []
+        for lbl in sorted(grouped.keys()):
+            members = grouped[lbl]
+            if len(members) <= max_cluster_size:
+                final_groups.append(members)
+                continue
+
+            member_set = set(members)
+            weighted_deg: Dict[int, float] = {m: 0.0 for m in members}
+            internal_nbrs: Dict[int, List[Tuple[int, float]]] = {m: [] for m in members}
+            for u in members:
+                for v, w in adj[u]:
+                    if v in member_set:
+                        internal_nbrs[u].append((v, w))
+                        weighted_deg[u] += w
+
+            unassigned = set(members)
+            while unassigned:
+                seed = max(unassigned, key=lambda m: (round(weighted_deg[m], 6), -m))
+                chunk = [seed]
+                unassigned.remove(seed)
+
+                affinity: Dict[int, float] = {}
+                for v, w in internal_nbrs[seed]:
+                    if v in unassigned:
+                        affinity[v] = affinity.get(v, 0.0) + w
+
+                while len(chunk) < max_cluster_size and unassigned and affinity:
+                    nxt = max(
+                        affinity.items(),
+                        key=lambda kv: (round(kv[1], 6), -kv[0]),
+                    )[0]
+                    affinity.pop(nxt, None)
+                    if nxt not in unassigned:
+                        continue
+                    chunk.append(nxt)
+                    unassigned.remove(nxt)
+                    for v, w in internal_nbrs[nxt]:
+                        if v in unassigned:
+                            affinity[v] = affinity.get(v, 0.0) + w
+
+                final_groups.append(chunk)
+
+        final_groups.sort(key=lambda grp: min(grp))
+        cluster_by_card: Dict[int, int] = {}
+        for idx, grp in enumerate(final_groups):
+            for cid in grp:
+                cluster_by_card[cid] = idx
+        return cluster_by_card
 
     @staticmethod
     def _union_find_clusters(
@@ -705,15 +893,19 @@ class KnowledgeNetworkService:
             card_by_id, edge_tuples
         )
 
-        # Cluster cohesion: average similarity inside each cluster.
+        # Cluster cohesion: average similarity inside each cluster & hub weights.
         sim_sum: Dict[int, float] = {}
         sim_count: Dict[int, int] = {}
+        internal_weight: Dict[int, float] = {}
         for src, dst, sim in edge_tuples:
-            cid = cluster_map.get(src)
-            if cid is None:
+            cid_src = cluster_map.get(src)
+            cid_dst = cluster_map.get(dst)
+            if cid_src is None or cid_src != cid_dst:
                 continue
-            sim_sum[cid] = sim_sum.get(cid, 0.0) + sim
-            sim_count[cid] = sim_count.get(cid, 0) + 1
+            sim_sum[cid_src] = sim_sum.get(cid_src, 0.0) + sim
+            sim_count[cid_src] = sim_count.get(cid_src, 0) + 1
+            internal_weight[src] = internal_weight.get(src, 0.0) + sim
+            internal_weight[dst] = internal_weight.get(dst, 0.0) + sim
 
         by_cluster: Dict[int, List[Dict[str, Any]]] = {}
         for node in nodes:
@@ -721,12 +913,18 @@ class KnowledgeNetworkService:
 
         cluster_payload = []
         for cid, members in by_cluster.items():
-            # The representative word is the shortest meaningful term of the cluster.
-            representative = min(
-                (m["term"] for m in members if m["term"]),
-                key=len,
-                default="",
+            # Name the cluster after its central hub (strongest internal links).
+            candidates = [m for m in members if m["term"]]
+            hub = max(
+                candidates,
+                key=lambda m: (
+                    round(internal_weight.get(m["id"], 0.0), 4),
+                    m.get("degree", 0),
+                    -len(m["term"]),
+                ),
+                default=None,
             )
+            representative = _short_label(hub["term"], 42) if hub else ""
             cluster_payload.append(
                 {
                     "id": cid,

@@ -24,6 +24,12 @@ export const useDeckStore = defineStore('deck', () => {
     return res.data;
   }
 
+  async function createSampleDeck() {
+    const res = await api.post('/decks/sample');
+    await fetchDecks();
+    return res.data;
+  }
+
   async function deleteDeck(deckId: number) {
     await api.delete(`/decks/${deckId}`);
     await fetchDecks();
@@ -34,6 +40,7 @@ export const useDeckStore = defineStore('deck', () => {
     isLoading,
     fetchDecks,
     createDeck,
+    createSampleDeck,
     deleteDeck,
   };
 });
